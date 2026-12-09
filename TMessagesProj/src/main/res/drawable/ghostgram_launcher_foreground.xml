@@ -4,10 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Keep the mark inside the centered 66dp adaptive-icon safe zone. -->
     <path
         android:fillColor="#DDE2EA"
-        android:pathData="M18,49.5 L88,18.5 C91,17.2 93.8,20.1 92.4,23 L61.2,89.2 C59.8,92.1 55.6,91.8 54.6,88.7 L45.7,62.2 L18.8,54.7 C15.8,53.8 15.2,50.9 18,49.5 Z"/>
+        android:pathData="M28.1,50.8 L78.5,28.5 C80.6,27.6 82.4,29.7 81.2,31.7 L58.5,79.3 C57.5,81.4 54.4,81.2 53.7,79 L47.3,59.9 L27.9,54.5 C25.8,53.8 25.4,51.7 28.1,50.8 Z"/>
     <path
         android:fillColor="#8993A2"
-        android:pathData="M45.7,62.2 L76.8,33.2 L53.2,72.7 Z"/>
+        android:pathData="M47.3,59.9 L70.4,38.3 L52.7,67.5 Z"/>
 </vector>
