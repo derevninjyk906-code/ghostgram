@@ -64,7 +64,7 @@ jobs:
           path = Path("TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java")
           source = path.read_text(encoding="utf-8")
           source, id_count = re.subn(
-              r"public static int APP_ID = \\d+;",
+              r"public static int APP_ID = \d+;",
               "public static int APP_ID = 17349;",
               source,
               count=1,
