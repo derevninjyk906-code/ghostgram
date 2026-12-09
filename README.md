@@ -1,10 +1,6 @@
-<p align="center">
-  <img src="media/readme/android_hero.png" alt="Ghostgram Android messenger" width="820">
-</p>
-
 # Ghostgram for Android
 
-Ghostgram is an independently maintained Android messaging client built from an open-source Android messenger codebase. This repository is the Android client; it does not by itself provide a hosted messaging service.
+Ghostgram is an independently maintained Android messaging client built from an open-source Android messenger codebase. This repository contains the Android client; it does not by itself provide a hosted messaging service.
 
 The project is being rebranded and developed with its own visual identity and product direction. It is not an official Telegram application and is not affiliated with Telegram.
 
@@ -12,9 +8,9 @@ The project is being rebranded and developed with its own visual identity and pr
 
 - Android client source code is maintained in this repository.
 - The application ID is `com.ghostgram.messenger`.
-- Ghostgram launcher branding is being introduced in the `test/chatgpt-write-check` development branch.
-- Gift, collectible and wallet-related source modules exist in the upstream-derived codebase; their availability depends on server support and has not yet been validated as Ghostgram-specific functionality.
-- Builds and feature changes should be tested before being described as release-ready.
+- Ghostgram launcher branding is being introduced in the development branch.
+- Gift, collectible and wallet-related source modules exist in the inherited codebase; their availability depends on server support and has not yet been validated as Ghostgram-specific functionality.
+- Builds and feature changes must be tested before being described as release-ready.
 
 ## Build on Windows
 
