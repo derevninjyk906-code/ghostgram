@@ -106,6 +106,9 @@ jobs:
           path.write_text(source, encoding="utf-8")
           PY
 
+      - name: Download collectible gift model animations
+        run: node scripts/sync-telegram-gift-models.mjs
+
       - name: Build debug APK
         env:
           GRADLE_OPTS: -Dorg.gradle.workers.max=2
