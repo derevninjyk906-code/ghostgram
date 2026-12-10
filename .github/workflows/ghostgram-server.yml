@@ -65,11 +65,23 @@ jobs:
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/003_ghostgram_messaging.sql
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
+      - name: Apply Ghostgram gift crafting and NFT catalog migrations (idempotency check)
+        env:
+          PGPASSWORD: ghostgram_test
+        run: |
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/005_gift_crafting.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/005_gift_crafting.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/006_nft_visual_metadata.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/006_nft_visual_metadata.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/007_nft_collections_expansion.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/007_nft_collections_expansion.sql
       - name: Verify starter gift catalog and Stars tables
         env:
           PGPASSWORD: ghostgram_test
         run: |
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc 'SELECT COUNT(*) FROM gifts')" = "4"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc 'SELECT COUNT(*) FROM nft_collections')" = "12"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='nft_collections' AND column_name IN ('model_key','backdrop_key','symbol_key','pattern_key','traits')")" = "5"
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('star_wallets','star_transactions')")" = "2"
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('conversations','messages')")" = "2"
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('premium_entitlements','calls','call_signals')")" = "3"
