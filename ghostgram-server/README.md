@@ -25,7 +25,7 @@ Requirements: Docker Engine and Docker Compose v2.
 2. Generate three independent secrets with `openssl rand -hex 32`.
 3. Put the first value in `POSTGRES_PASSWORD`, the second in `JWT_SECRET`, and the third in `ADMIN_API_KEY`. Keep the values private. The hex format avoids URL-encoding problems in the database connection string.
 4. Start both services: `docker compose up -d --build`.
-5. Check `http://localhost:8080/health`; the response must contain `ok: true`.
+5. Check `http://localhost:8080/health`; the response must contain `ok: true`. The API port is bound to localhost by default; place a TLS reverse proxy in front before exposing it publicly.
 
 The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The database schema and starter catalog are initialized automatically on the first database creation. Existing installations must apply new SQL migrations manually; see the migration command below. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL` to its connection string (using the same database password), then run `npm install` and `npm run dev`. In Compose, the API's `DATABASE_URL` is generated from `POSTGRES_PASSWORD` and the internal database hostname.
 
