@@ -637,7 +637,7 @@ export function createApp({ pool, env = process.env }) {
   app.post("/v1/calls", requireAuth, callLimiter, async (req, res, next) => {
     const recipientKey = String(req.body?.recipient ?? req.body?.username ?? "").trim().toLowerCase();
     const mediaType = req.body?.mediaType ?? "audio";
-    if (!/^(?:[a-z0-9_]{3,32}|\\+[0-9]{1,3} [0-9 ]{4,20})$/.test(recipientKey) ||
+    if (!/^(?:[a-z0-9_]{3,32}|\+[0-9]{1,3} [0-9 ]{4,20})$/.test(recipientKey) ||
         !["audio", "video"].includes(mediaType)) {
       return res.status(400).json({ error: "invalid_call_request" });
     }
@@ -756,8 +756,12 @@ export function createApp({ pool, env = process.env }) {
     }
     try {
       const call = await pool.query(
-        "SELECT id FROM calls WHERE id = $1 AND (caller_user_id = $2 OR callee_user_id = $2) AND status IN ('ringing', 'accepted')",
-        [req.params.callId, req.user.id]
+        `SELECT id FROM calls
+         WHERE id = $1 AND status IN ('ringing', 'accepted')
+           AND (($3 = 'offer' AND caller_user_id = $2)
+             OR ($3 = 'answer' AND callee_user_id = $2)
+             OR $3 = 'ice')`,
+        [req.params.callId, req.user.id, kind]
       );
       if (!call.rows[0]) return res.status(404).json({ error: "active_call_not_found" });
       const result = await pool.query(
