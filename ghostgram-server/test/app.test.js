@@ -334,6 +334,22 @@ test("gift grants are atomic and create every requested inventory entry", async 
   assert.ok(sql.indexOf("COMMIT") > sql.findIndex(value => value.includes("INSERT INTO user_gifts")));
 });
 
+test("gift grant rejects string quantities instead of coercing request data", async t => {
+  const fixture = createStarsTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/admin/gifts/grant", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-admin-key": "test-admin-key-that-is-at-least-32-chars"
+    },
+    body: JSON.stringify({ username: "demo", giftCode: "silver-comet", quantity: "2" })
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_grant" });
+  assert.equal(fixture.calls.some(call => call.sql === "BEGIN"), false);
+});
+
 test("gift transfer rejects malformed instance IDs before opening a transaction", async t => {
   const fixture = createStarsTestServer();
   t.after(() => fixture.server.close());
