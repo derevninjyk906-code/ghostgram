@@ -42,8 +42,8 @@ public class GhostgramChatsActivity extends UniversalFragment {
     @Override protected CharSequence getTitle() { return "Ghostgram Chats"; }
 
     @Override
-    protected void onFragmentCreate() {
-        super.onFragmentCreate();
+    public void onResume() {
+        super.onResume();
         loadChats();
     }
 
