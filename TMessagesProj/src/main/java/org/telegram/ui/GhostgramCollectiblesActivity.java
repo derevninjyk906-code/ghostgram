@@ -42,7 +42,9 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
     });
     private final ArrayList<String> gifts = new ArrayList<>();
     private final ArrayList<JSONObject> nfts = new ArrayList<>();
+    private final ArrayList<JSONObject> collections = new ArrayList<>();
     private boolean loading;
+    private boolean catalogLoading;
 
     @Override protected boolean useSimpleActionBar() { return true; }
     @Override protected CharSequence getTitle() { return "My collectibles"; }
@@ -50,11 +52,13 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
     @Override public void onResume() {
         super.onResume();
         refresh();
+        loadNftCatalog();
     }
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asButton(1, loading ? "Refreshing…" : "Refresh inventory"));
         items.add(UItem.asButton(5, "Craft 3 gifts into 1 higher rarity"));
+        items.add(UItem.asButton(6, catalogLoading ? "Loading NFT collections…" : "Explore NFT collections"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Gift inventory"));
         if (gifts.isEmpty()) items.add(UItem.asButton(2, loading ? "Loading gifts…" : "No collectible gifts"));
@@ -74,6 +78,8 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) refresh();
         else if (item.id == 5) showCraftDialog();
+        else if (item.id == 6) loadNftCatalog();
+        else if (item.id >= 2000 && item.id < 2000 + collections.size()) showNftPreview(collections.get(item.id - 2000));
         else if (item.id >= 1000 && item.id < 1000 + nfts.size()) showNftPreview(nfts.get(item.id - 1000));
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
@@ -131,12 +137,73 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
 
 
 
+
+    private void loadNftCatalog() {
+        if (catalogLoading) return;
+        String base = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
+                .getString("base_url", "").trim();
+        if (base.isEmpty()) {
+            showError("Configure the Ghostgram server first.");
+            return;
+        }
+        catalogLoading = true;
+        if (listView != null) listView.adapter.update(true);
+        NETWORK.execute(() -> {
+            String error = null;
+            ArrayList<JSONObject> rows = new ArrayList<>();
+            try {
+                JSONObject response = get(base + "/v1/nfts/collections", "");
+                JSONArray array = response.optJSONArray("collections");
+                if (array != null) for (int i = 0; i < array.length(); i++) {
+                    JSONObject row = array.optJSONObject(i);
+                    if (row != null) rows.add(row);
+                }
+            } catch (Exception e) {
+                error = "Could not load the NFT catalog.";
+            }
+            final String failure = error;
+            AndroidUtilities.runOnUIThread(() -> {
+                catalogLoading = false;
+                if (failure == null) {
+                    collections.clear();
+                    collections.addAll(rows);
+                }
+                if (listView != null) listView.adapter.update(true);
+                if (failure != null) showError(failure);
+                else showNftCatalogDialog();
+            });
+        });
+    }
+
+    private void showNftCatalogDialog() {
+        Context context = getParentActivity();
+        if (context == null) return;
+        if (collections.isEmpty()) {
+            showError("No NFT collections are available yet.");
+            return;
+        }
+        CharSequence[] names = new CharSequence[collections.size()];
+        for (int i = 0; i < collections.size(); i++) {
+            JSONObject collection = collections.get(i);
+            names[i] = collection.optString("title", collection.optString("slug", "NFT"))
+                    + " · " + collection.optString("rarity", "");
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(context, getResourceProvider());
+        builder.setTitle("NFT collections");
+        builder.setItems(names, (dialog, which) -> {
+            if (which >= 0 && which < collections.size()) showNftPreview(collections.get(which));
+        });
+        builder.setNegativeButton("Close", null);
+        showDialog(builder.create());
+    }
+
     private void showNftPreview(JSONObject nft) {
         Context context = getParentActivity();
         if (context == null || nft == null) return;
         JSONObject metadata = nft.optJSONObject("metadata");
         if (metadata == null) metadata = new JSONObject();
-        String title = nft.optString("collectionTitle", "Ghostgram NFT") + " #" + nft.optString("tokenNumber", "?");
+        String collectionTitle = nft.optString("collectionTitle", nft.optString("title", "Ghostgram NFT"));
+        String title = collectionTitle + (nft.has("tokenNumber") ? " #" + nft.optString("tokenNumber", "?") : " · collection");
         String model = metadata.optString("modelKey", nft.optString("modelKey", "ghost-emblem"));
         String backdrop = metadata.optString("backdropKey", nft.optString("backdropKey", "midnight"));
         String symbol = metadata.optString("symbolKey", nft.optString("symbolKey", "ghost-mark"));
@@ -153,6 +220,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
                 .append("\\nPattern: ").append(pattern);
         JSONArray attributes = metadata.optJSONArray("attributes");
         if (attributes == null) attributes = nft.optJSONArray("collectionAttributes");
+        if (attributes == null) attributes = nft.optJSONArray("attributes");
         if (attributes != null) {
             for (int i = 0; i < attributes.length(); i++) {
                 JSONObject attribute = attributes.optJSONObject(i);
