@@ -165,13 +165,19 @@ export function createApp({ pool, env = process.env }) {
   // Ghostgram Stars are an internal app currency, not Telegram Stars or cash.
   app.get("/v1/me/stars", requireAuth, async (req, res, next) => {
     try {
-      const result = await pool.query(
-        `INSERT INTO star_wallets (user_id) VALUES ($1)
-         ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
-         RETURNING balance, updated_at AS "updatedAt"`,
+      await pool.query(
+        "INSERT INTO star_wallets (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
         [req.user.id]
       );
-      res.json({ currency: "GHOSTGRAM_STARS", balance: Number(result.rows[0].balance), updatedAt: result.rows[0].updatedAt });
+      const result = await pool.query(
+        'SELECT balance, updated_at AS "updatedAt" FROM star_wallets WHERE user_id = $1',
+        [req.user.id]
+      );
+      const balance = Number(result.rows[0]?.balance ?? 0);
+      if (!Number.isSafeInteger(balance) || balance < 0) {
+        throw new Error("Invalid Ghostgram Stars balance stored in database");
+      }
+      res.json({ currency: "GHOSTGRAM_STARS", balance, updatedAt: result.rows[0]?.updatedAt });
     } catch (error) {
       next(error);
     }
@@ -201,10 +207,18 @@ export function createApp({ pool, env = process.env }) {
         `INSERT INTO star_wallets (user_id, balance) VALUES ($1, $2)
          ON CONFLICT (user_id) DO UPDATE
            SET balance = star_wallets.balance + EXCLUDED.balance, updated_at = NOW()
+           WHERE star_wallets.balance <= $3
          RETURNING balance`,
-        [user.id, amount]
+        [user.id, amount, Number.MAX_SAFE_INTEGER - amount]
       );
+      if (!walletResult.rows[0]) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "star_balance_limit_reached" });
+      }
       const balance = Number(walletResult.rows[0].balance);
+      if (!Number.isSafeInteger(balance)) {
+        throw new Error("Ghostgram Stars balance exceeded JavaScript safe integer range");
+      }
       await client.query(
         `INSERT INTO star_transactions (user_id, amount, balance_after, transaction_type, description)
          VALUES ($1, $2, $3, 'admin_grant', $4)`,
