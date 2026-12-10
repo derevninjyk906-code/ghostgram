@@ -96,8 +96,8 @@ public class GhostgramCallActivity extends UniversalFragment {
     @Override public void onFragmentDestroy() {
         destroyed = true;
         stopPolling();
-        if (callId != null && !callId.isEmpty() && accepted) {
-            api("POST", "/v1/calls/" + callId + "/end", null, null);
+        if (callId != null && !callId.isEmpty()) {
+            api("POST", "/v1/calls/" + callId + (accepted ? "/end" : "/decline"), null, null);
         }
         closePeerConnection();
         super.onFragmentDestroy();
@@ -373,7 +373,19 @@ public class GhostgramCallActivity extends UniversalFragment {
                     processSignal(signal);
                 }
             }
-            if (polling) HANDLER.postDelayed(pollTask, 1200);
+            api("GET", "/v1/calls/active", null, activeResponse -> {
+                JSONObject activeCall = activeResponse.optJSONObject("call");
+                String activeId = activeCall == null ? "" : activeCall.optString("id", "");
+                String activeStatus = activeCall == null ? "ended" : activeCall.optString("status", "ended");
+                if (!callId.equals(activeId) || "ended".equals(activeStatus) || "declined".equals(activeStatus) || "missed".equals(activeStatus)) {
+                    status = "Call " + activeStatus;
+                    stopPolling();
+                    closePeerConnection();
+                    updateList();
+                } else if (polling) {
+                    HANDLER.postDelayed(pollTask, 1200);
+                }
+            });
         });
     }
 
