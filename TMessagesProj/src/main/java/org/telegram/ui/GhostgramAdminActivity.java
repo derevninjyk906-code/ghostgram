@@ -84,14 +84,14 @@ public class GhostgramAdminActivity extends UniversalFragment {
         EditText username = field(context, form, "Username", 1);
         EditText amount = field(context, form, "Stars amount (1–1000000)", 2);
         EditText description = field(context, form, "Reason (optional)", 1);
-        showAdminDialog("Grant Ghostgram Stars", form, () -> {
+        showAdminDialog("Grant Ghostgram Stars", form, adminKey -> {
             JSONObject body = new JSONObject();
             try {
                 body.put("username", username.getText().toString().trim());
                 body.put("amount", Integer.parseInt(amount.getText().toString().trim()));
                 body.put("description", description.getText().toString().trim());
             } catch (Exception e) { showMessage("Invalid amount", "Enter a whole number from 1 to 1,000,000."); return; }
-            adminRequest("/v1/admin/stars/grant", body);
+            adminRequest("/v1/admin/stars/grant", body, adminKey);
         });
     }
 
@@ -102,7 +102,7 @@ public class GhostgramAdminActivity extends UniversalFragment {
         EditText username = field(context, form, "Username", 1);
         EditText code = field(context, form, "Gift code", 1);
         EditText quantity = field(context, form, "Quantity (1–20)", 2);
-        showAdminDialog("Grant collectible gift", form, () -> {
+        showAdminDialog("Grant collectible gift", form, adminKey -> {
             JSONObject body = new JSONObject();
             try {
                 body.put("username", username.getText().toString().trim());
@@ -110,7 +110,7 @@ public class GhostgramAdminActivity extends UniversalFragment {
                 String value = quantity.getText().toString().trim();
                 body.put("quantity", value.isEmpty() ? 1 : Integer.parseInt(value));
             } catch (Exception e) { showMessage("Invalid quantity", "Enter a whole number from 1 to 20."); return; }
-            adminRequest("/v1/admin/gifts/grant", body);
+            adminRequest("/v1/admin/gifts/grant", body, adminKey);
         });
     }
 
@@ -121,7 +121,7 @@ public class GhostgramAdminActivity extends UniversalFragment {
         EditText username = field(context, form, "Username", 1);
         EditText slug = field(context, form, "NFT collection slug", 1);
         EditText quantity = field(context, form, "Quantity (1–20)", 2);
-        showAdminDialog("Mint Ghostgram NFT", form, () -> {
+        showAdminDialog("Mint Ghostgram NFT", form, adminKey -> {
             JSONObject body = new JSONObject();
             try {
                 body.put("username", username.getText().toString().trim());
@@ -129,7 +129,7 @@ public class GhostgramAdminActivity extends UniversalFragment {
                 String value = quantity.getText().toString().trim();
                 body.put("quantity", value.isEmpty() ? 1 : Integer.parseInt(value));
             } catch (Exception e) { showMessage("Invalid quantity", "Enter a whole number from 1 to 20."); return; }
-            adminRequest("/v1/admin/nfts/mint", body);
+            adminRequest("/v1/admin/nfts/mint", body, adminKey);
         });
     }
 
@@ -139,13 +139,13 @@ public class GhostgramAdminActivity extends UniversalFragment {
         LinearLayout form = form(context);
         EditText username = field(context, form, "Username", 1);
         EditText number = field(context, form, "+888 collectible ID", 1);
-        showAdminDialog("Assign collectible ID", form, () -> {
+        showAdminDialog("Assign collectible ID", form, adminKey -> {
             JSONObject body = new JSONObject();
             try {
                 body.put("username", username.getText().toString().trim());
                 body.put("number", number.getText().toString().trim());
             } catch (Exception ignore) {}
-            adminRequest("/v1/admin/collectible-ids/assign", body);
+            adminRequest("/v1/admin/collectible-ids/assign", body, adminKey);
         });
     }
 
@@ -157,7 +157,7 @@ public class GhostgramAdminActivity extends UniversalFragment {
         return layout;
     }
 
-    private interface Action { void run(); }
+    private interface Action { void run(String adminKey); }
 
     private void showAdminDialog(String title, LinearLayout form, Action action) {
         Context context = getParentActivity();
@@ -173,22 +173,16 @@ public class GhostgramAdminActivity extends UniversalFragment {
                 showMessage("Invalid admin key", "The server admin key must contain at least 32 characters.");
                 return;
             }
-            pendingAdminKey = secret;
-            action.run();
+            action.run(secret);
         });
         showDialog(builder.create());
     }
 
-    private String pendingAdminKey;
-
-    private void adminRequest(String path, JSONObject body) {
+    private void adminRequest(String path, JSONObject body, String secret) {
         if (baseUrl().isEmpty()) {
             showMessage("Server not configured", "Set the API address in Settings → Ghostgram Server.");
-            pendingAdminKey = null;
             return;
         }
-        final String secret = pendingAdminKey;
-        pendingAdminKey = null;
         if (secret == null || secret.length() < 32) {
             showMessage("Admin key required", "Enter the server admin key to perform this operation.");
             return;
