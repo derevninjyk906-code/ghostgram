@@ -46,6 +46,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asButton(1, "Send message"));
         items.add(UItem.asButton(2, loading ? "Updating…" : "Refresh messages"));
+        items.add(UItem.asButton(4, "Start audio call"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Conversation"));
         if (messages.isEmpty()) items.add(UItem.asButton(3, loading ? "Loading messages…" : "No messages yet"));
@@ -54,6 +55,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) showComposer();
         else if (item.id == 2) loadMessages();
+        else if (item.id == 4) presentFragment(new GhostgramCallActivity(username));
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
 
