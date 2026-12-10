@@ -12,12 +12,12 @@ import path from "node:path";
 const API = "https://api.changes.tg";
 const OUTPUT = path.resolve("TMessagesProj/src/main/assets/ghostgram/gifts/models");
 const GIFT_SLUGS = [
-  "plush-pepe",
-  "durovs-cap",
-  "artisan-brick",
-  "jelly-bunny",
-  "santa-hat",
-  "genie-lamp",
+  "Plush Pepe",
+  "Durov's Cap",
+  "Artisan Brick",
+  "Jelly Bunny",
+  "Santa Hat",
+  "Genie Lamp",
 ];
 
 function safeName(value) {
@@ -70,7 +70,7 @@ for (const giftSlug of GIFT_SLUGS) {
     throw new Error(`Unexpected model list response for ${giftSlug}`);
   }
 
-  const giftDir = path.join(OUTPUT, giftSlug);
+  const giftDir = path.join(OUTPUT, safeName(giftSlug));
   await mkdir(giftDir, { recursive: true });
   const savedModels = [];
 
@@ -98,7 +98,7 @@ for (const giftSlug of GIFT_SLUGS) {
     path.join(giftDir, "models.json"),
     JSON.stringify({ gift: giftSlug, source: API, models: savedModels }, null, 2) + "\n",
   );
-  index.gifts.push({ gift: giftSlug, modelCount: savedModels.length, directory: giftSlug });
+  index.gifts.push({ gift: giftSlug, modelCount: savedModels.length, directory: safeName(giftSlug) });
   console.log(`${giftSlug}: ${savedModels.length} model animations`);
 }
 
