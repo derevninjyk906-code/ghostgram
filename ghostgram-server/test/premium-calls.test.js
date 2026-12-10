@@ -7,6 +7,7 @@ const JWT_SECRET = "test-jwt-secret-that-is-at-least-32-chars";
 const ADMIN_API_KEY = "test-admin-key-that-is-at-least-32-chars";
 const caller = { id: "11111111-1111-4111-8111-111111111111", username: "caller", ghostgram_id: "+1 1111 1111", created_at: "2026-12-10T00:00:00.000Z" };
 const callee = { id: "22222222-2222-4222-8222-222222222222", username: "callee", ghostgram_id: "+1 2222 2222", created_at: "2026-12-10T00:00:00.000Z" };
+const outsider = { id: "44444444-4444-4444-8444-444444444444", username: "outsider", ghostgram_id: "+1 4444 4444", created_at: "2026-12-10T00:00:00.000Z" };
 const callId = "33333333-3333-4333-8333-333333333333";
 
 function fixture() {
@@ -18,15 +19,15 @@ function fixture() {
     query: async (sql, params = []) => {
       calls.push({ scope: "pool", sql, params });
       if (sql.includes("FROM users WHERE id = $1")) {
-        const user = [caller, callee].find(item => item.id === params[0]);
+        const user = [caller, callee, outsider].find(item => item.id === params[0]);
         return { rows: user ? [user] : [] };
       }
       if (sql.includes("FROM users WHERE lower(username) = $1")) {
-        const user = [caller, callee].find(item => item.username === params[0] || item.ghostgram_id.toLowerCase() === params[0]);
+        const user = [caller, callee, outsider].find(item => item.username === params[0] || item.ghostgram_id.toLowerCase() === params[0]);
         return { rows: user ? [user] : [] };
       }
       if (sql.includes("FROM users WHERE username = $1")) {
-        const user = [caller, callee].find(item => item.username === params[0]);
+        const user = [caller, callee, outsider].find(item => item.username === params[0]);
         return { rows: user ? [user] : [] };
       }
       if (sql.includes("DELETE FROM premium_entitlements")) {
@@ -50,6 +51,9 @@ function fixture() {
         return { rows: [{ id: callId, mediaType: "audio", status: callStatus, callerUserId: caller.id, calleeUserId: callee.id, callerUsername: caller.username, calleeUsername: callee.username }] };
       }
       if (sql.includes("INSERT INTO call_signals")) return { rows: [{ id: ++signalId }] };
+      if (sql.includes("SELECT id FROM calls") && sql.includes("status IN") && sql.includes("$3 = 'offer'")) {
+        return { rows: params[1] === outsider.id ? [] : [{ id: callId }] };
+      }
       if (sql.includes("SELECT id FROM calls") && sql.includes("status IN")) return { rows: [{ id: callId }] };
       if (sql.includes("SELECT id FROM calls WHERE id = $1 AND (caller_user_id = $2 OR callee_user_id = $2)")) {
         return { rows: [{ id: callId }] };
@@ -62,7 +66,7 @@ function fixture() {
         calls.push({ scope: "client", sql, params });
         if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rows: [] };
         if (sql.includes("SELECT id, username FROM users WHERE username")) {
-          const user = [caller, callee].find(item => item.username === params[0]);
+          const user = [caller, callee, outsider].find(item => item.username === params[0]);
           return { rows: user ? [user] : [] };
         }
         if (sql.includes("INSERT INTO premium_entitlements")) {
@@ -152,6 +156,13 @@ test("call signaling is limited to authenticated call participants", async t => 
   const received = await request(url, "/v1/calls/" + callId + "/signals?after=0", { token: f.token(callee) });
   assert.equal(received.status, 200);
   assert.equal((await received.json()).signals[0].kind, "offer");
+  const validIce = { kind: "ice", payload: { candidate: "candidate:1 1 UDP 1 192.0.2.1 1234 typ host", sdpMLineIndex: 0, sdpMid: "0" } };
+  const callerIce = await request(url, "/v1/calls/" + callId + "/signals", { method: "POST", token: f.token(caller), body: validIce });
+  assert.equal(callerIce.status, 201);
+  const calleeIce = await request(url, "/v1/calls/" + callId + "/signals", { method: "POST", token: f.token(callee), body: validIce });
+  assert.equal(calleeIce.status, 201);
+  const outsiderIce = await request(url, "/v1/calls/" + callId + "/signals", { method: "POST", token: f.token(outsider), body: validIce });
+  assert.equal(outsiderIce.status, 404);
   const invalid = await request(url, "/v1/calls/" + callId + "/signals", { method: "POST", token: f.token(caller), body: { kind: "ice", payload: { candidate: "x".repeat(5000), sdpMLineIndex: 0 } } });
   assert.equal(invalid.status, 400);
 });
