@@ -68,6 +68,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
             items.add(UItem.asButton(9, "Open Ghostgram Chats"));
             items.add(UItem.asButton(10, "Ghostgram Premium"));
             items.add(UItem.asButton(11, "Open collectible gift gallery"));
+            items.add(UItem.asButton(13, "My gifts and NFTs"));
             items.add(UItem.asButton(12, "Ghostgram administration"));
             items.add(UItem.asButton(5, "Sign out on this device"));
         } else {
@@ -96,6 +97,8 @@ public class GhostgramAccountActivity extends UniversalFragment {
             presentFragment(new GhostgramGiftGalleryActivity());
         } else if (item.id == 12) {
             presentFragment(new GhostgramAdminActivity());
+        } else if (item.id == 13) {
+            presentFragment(new GhostgramCollectiblesActivity());
         } else if (item.id == 5) {
             preferences().edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID).apply();
             if (listView != null) listView.adapter.update(true);
