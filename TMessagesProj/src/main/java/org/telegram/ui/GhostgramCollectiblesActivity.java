@@ -356,7 +356,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
                 canvas.drawPath(wings, paint);
                 paint.setColor(Color.WHITE); canvas.drawOval(151, 118, 169, 220, paint);
                 canvas.drawCircle(160, 111, 12, paint);
-            } else if (symbol.contains("compass") || model.contains("compass") || symbol.contains("star")) {
+            } else if (symbol.contains("compass") || model.contains("compass") || (symbol.contains("star") && !symbol.contains("engine"))) {
                 Path star = new Path();
                 for (int i = 0; i < 16; i++) {
                     double angle = -Math.PI / 2 + i * Math.PI / 8;
