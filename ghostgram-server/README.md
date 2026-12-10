@@ -17,15 +17,15 @@ Ghostgram NFTs are app-native digital collectibles with unique collection serial
 
 ## Run locally
 
-Requirements: Node.js 20+ and Docker Compose.
+Requirements: Docker Engine and Docker Compose v2.
 
 1. Copy `.env.example` to `.env`.
-2. Replace `JWT_SECRET` and `ADMIN_API_KEY` with different random secrets (at least 32 characters each).
-3. Start PostgreSQL: `docker compose up -d db`.
-4. Install dependencies: `npm install`.
-5. Start the API: `npm run dev`.
+2. Set `POSTGRES_PASSWORD` to a long random password.
+3. Set `JWT_SECRET` and `ADMIN_API_KEY` to two different random secrets (at least 32 characters each).
+4. Start both services: `docker compose up -d --build`.
+5. Check `http://localhost:8080/health`; the response must contain `ok: true`.
 
-The API listens on port 8080 by default. Check `GET /health`.
+The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The database schema and starter catalog are initialized automatically on the first database creation. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL`, then run `npm install` and `npm run dev`.
 
 ## API
 
@@ -46,4 +46,4 @@ The API listens on port 8080 by default. Check `GET /health`.
 
 ## Important
 
-This is a development foundation, not a public production service. Before deployment it needs HTTPS, operational secret management, backups, audit logging, stronger admin identity/access controls, monitoring, and integration tests. Do not expose the admin key in the Android app or commit real secrets. The Android client is not yet connected to this API.
+This is a development foundation, not a public production service. Before public deployment, put the API behind HTTPS (for example, a reverse proxy or managed platform), restrict database access, configure backups and monitoring, rotate secrets safely, strengthen admin identity/access controls, and run integration tests. The Compose file is a self-hosting starting point, not a hosted public endpoint. Do not put `ADMIN_API_KEY` in the Android app. Do not expose the admin key in the Android app or commit real secrets. The Android client is not yet connected to this API.
