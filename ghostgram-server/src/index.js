@@ -18,9 +18,11 @@ const pool = new Pool({
 const schema = await readFile(new URL("../db/schema.sql", import.meta.url), "utf8");
 const starsMigration = await readFile(new URL("../db/migrations/002_ghostgram_stars.sql", import.meta.url), "utf8");
 const messagingMigration = await readFile(new URL("../db/migrations/003_ghostgram_messaging.sql", import.meta.url), "utf8");
+const premiumCallsMigration = await readFile(new URL("../db/migrations/004_ghostgram_premium_calls.sql", import.meta.url), "utf8");
 await pool.query(schema);
 await pool.query(starsMigration);
 await pool.query(messagingMigration);
+await pool.query(premiumCallsMigration);
 
 const app = createApp({ pool });
 const server = app.listen(port, "0.0.0.0", () => {
