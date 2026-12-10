@@ -40,7 +40,7 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 - `GET /v1/chats/:chatId/messages` — latest 50 messages; marks received messages as read.
 - `POST /v1/chats/:chatId/messages` — send a message; body: `{ "body": "Hello" }`; 1–4,000 characters.
 - `GET /v1/gifts/catalog`
-- `GET /v1/me/gifts` — requires a bearer token
+- `GET /v1/me/gifts` — requires a bearer token; returns the signed-in user's gift inventory
 - `GET /v1/nfts/collections` — lists NFT collections and minted supply
 - `GET /v1/me/nfts` — lists NFTs owned by the signed-in account; requires a bearer token
 - `POST /v1/me/nfts/:nftId/transfer` — transfers an owned NFT to another username; requires a bearer token; body: `{ "username": "friend" }`
@@ -69,7 +69,7 @@ docker compose exec -T db psql -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 < db
 
 ## Important
 
-This is a development foundation, not a public production service. Before public deployment, put the API behind HTTPS (for example, a reverse proxy or managed platform), restrict database access, configure backups and monitoring, rotate secrets safely, strengthen admin identity/access controls, and run integration tests. The Compose file is a self-hosting starting point, not a hosted public endpoint. Do not put `ADMIN_API_KEY` in the Android app. Do not expose the admin key in the Android app or commit real secrets. The Android client is not yet connected to this API.
+This is a development foundation, not a public production service. Before public deployment, put the API behind HTTPS (for example, a reverse proxy or managed platform), restrict database access, configure backups and monitoring, rotate secrets safely, strengthen admin identity/access controls, and run integration tests. The Compose file is a self-hosting starting point, not a hosted public endpoint. Do not put `ADMIN_API_KEY` in the Android app. Do not expose the admin key in the Android app or commit real secrets. The Android client contains a separate Ghostgram account flow, direct-chat inbox and message history, Premium status screen, gift gallery, personal gift/NFT inventory, and admin grant screens. The Android UI and server API still require end-to-end testing on a real device before production use.
 
 
 ## Ghostgram Stars (internal currency)
