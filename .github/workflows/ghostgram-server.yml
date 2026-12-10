@@ -61,6 +61,7 @@ jobs:
           PGPASSWORD: ghostgram_test
         run: |
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/003_ghostgram_messaging.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/003_ghostgram_messaging.sql
       - name: Verify starter gift catalog and Stars tables
         env:
