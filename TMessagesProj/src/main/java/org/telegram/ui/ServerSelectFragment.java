@@ -58,6 +58,8 @@ public class ServerSelectFragment extends BaseFragment {
     private static final int TYPE_SERVER  = 1;
     private static final int TYPE_ADD     = 2;
     private static final int TYPE_SPACER  = 3;
+    private static final int TYPE_GHOSTGRAM = 4;
+    private static final String GHOSTGRAM_API = "https://ghostgram-api-test.onrender.com";
 
     private static final int[] AVATAR_COLORS = {
         0xFFE53935, 0xFFE64A19, 0xFF43A047,
@@ -228,6 +230,7 @@ public class ServerSelectFragment extends BaseFragment {
 
         rows.add("official");
         rows.addAll(official);
+        rows.add("ghostgram");
 
         if (!custom.isEmpty()) {
             rows.add("custom");
@@ -245,6 +248,12 @@ public class ServerSelectFragment extends BaseFragment {
         Object o = rows.get(position);
         if (o instanceof OwpengramServer) {
             presentFragment(new ServerInfoFragment((OwpengramServer) o, this::reloadServers));
+        } else if ("ghostgram".equals(o)) {
+            if (getParentActivity() != null) {
+                getParentActivity().getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
+                        .edit().putString("base_url", GHOSTGRAM_API).apply();
+                presentFragment(new GhostgramAccountActivity());
+            }
         } else if ("add".equals(o)) {
             presentFragment(new AddServerFragment(null, saved -> {
                 reloadServers();
@@ -396,6 +405,7 @@ public class ServerSelectFragment extends BaseFragment {
             Object o = buildRows().get(position);
             if (o instanceof OwpengramServer) return TYPE_SERVER;
             if ("add".equals(o)) return TYPE_ADD;
+            if ("ghostgram".equals(o)) return TYPE_GHOSTGRAM;
             if ("spacer".equals(o)) return TYPE_SPACER;
             return TYPE_HEADER;
         }
@@ -405,6 +415,7 @@ public class ServerSelectFragment extends BaseFragment {
             switch (type) {
                 case TYPE_SERVER: return new ServerHolder(new ServerCell(context));
                 case TYPE_ADD:    return new SimpleHolder(buildAddCell(context));
+                case TYPE_GHOSTGRAM: return new SimpleHolder(buildGhostgramCell(context));
                 case TYPE_HEADER: return new HeaderHolder(buildHeader(context));
                 default:          return new SimpleHolder(buildSpacer(context));
             }
@@ -437,6 +448,66 @@ public class ServerSelectFragment extends BaseFragment {
         tv.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return tv;
+    }
+
+    private View buildGhostgramCell(Context context) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(5), dp(20), dp(5));
+
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(16), dp(10), dp(16), dp(10));
+        card.setMinimumHeight(dp(72));
+        card.setBackground(Theme.createRoundRectDrawable(dp(14),
+                Theme.getColor(Theme.key_windowBackgroundWhite)));
+
+        TextView icon = new TextView(context);
+        icon.setText("✦");
+        icon.setTextSize(28);
+        icon.setTypeface(AndroidUtilities.bold());
+        icon.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+        icon.setGravity(Gravity.CENTER);
+        card.addView(icon, LayoutHelper.createLinear(48, 48, Gravity.CENTER_VERTICAL));
+
+        LinearLayout labels = new LinearLayout(context);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(12), 0, 0, 0);
+        TextView name = new TextView(context);
+        name.setText("Ghostgram");
+        name.setTextSize(15.5f);
+        name.setTypeface(AndroidUtilities.bold());
+        name.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        labels.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        TextView subtitle = new TextView(context);
+        subtitle.setText("Independent account · API server");
+        subtitle.setTextSize(12.5f);
+        subtitle.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        labels.addView(subtitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 3, 0, 0));
+        card.addView(labels, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL));
+
+        TextView join = new TextView(context);
+        join.setText("Join");
+        join.setTextSize(14);
+        join.setTypeface(AndroidUtilities.bold());
+        join.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
+        join.setGravity(Gravity.CENTER);
+        join.setPadding(dp(18), 0, dp(18), 0);
+        join.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(17),
+                Theme.getColor(Theme.key_featuredStickers_addButton),
+                Theme.getColor(Theme.key_featuredStickers_addButtonPressed)));
+        card.addView(join, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 34, Gravity.CENTER_VERTICAL));
+        row.addView(card, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        row.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(v -> onRowClick(ghostgramRowPosition()));
+        return row;
+    }
+
+    private int ghostgramRowPosition() {
+        List<Object> rows = buildRows();
+        return rows.indexOf("ghostgram");
     }
 
     private View buildAddCell(Context context) {

@@ -2,7 +2,6 @@
  * This is the source code of Telegram for Android v. 7.x.x.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- *
  * Copyright Nikolai Kudashov, 2013-2020.
  */
 
@@ -25,8 +24,7 @@ public class BuildVars {
     public static boolean CHECK_UPDATES = true;
     public static boolean NO_SCOPED_STORAGE = Build.VERSION.SDK_INT <= 29;
     public static String BUILD_VERSION_STRING = BuildConfig.BUILD_VERSION_STRING;
-    // The OwpenGram release as a code: N * 1000 + M for tag "ON.M" (O10 = 10000,
-    // O10.1 = 10001). 0 is a local dev build. owpengramBuildLabel() shows it.
+    // The inherited upstream release number remains part of the update compatibility layer.
     public static int OWPENGRAM_BUILD = BuildConfig.OWPENGRAM_BUILD;
 
     public static int owpengramBuildCode(int major, int minor) {
@@ -51,16 +49,15 @@ public class BuildVars {
 
     public static String HUAWEI_APP_ID = "101184875";
 
-    // OwpenGram has no FCM push infra — keep MTProto alive in background via foreground service.
+    // Ghostgram currently has no FCM push infrastructure; keep the MTProto connection alive.
     public static boolean FORCE_BACKGROUND_WORK = true;
 
-    // You can use this flag to disable Google Play Billing (If you're making fork and want it to be in Google Play)
+    // Billing remains inherited from the upstream client and must be configured before production use.
     public static boolean IS_BILLING_UNAVAILABLE = false;
 
-    // works only on official app ids, disable on your forks
-    public static boolean SUPPORTS_PASSKEYS = true;
-    // the second main tab: News, or Contacts as before them
-
+    // Passkeys are restricted to official upstream application IDs; disable for this fork.
+    public static boolean SUPPORTS_PASSKEYS = false;
+    // The second main tab: News, or Contacts as before them.
     public static boolean SUPPORTS_FPNV = true;
 
     static {

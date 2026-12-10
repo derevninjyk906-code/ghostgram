@@ -867,6 +867,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(SettingCell.Factory.of(19, 0xFF55CA47, 0xFF27B434, R.drawable.settings_policy, getString(R.string.PrivacyPolicy)));
         }
         items.add(SettingCell.Factory.of(30, 0xFF6E7B86, 0xFF55606A, R.drawable.github_logo, "OwpenGram"));
+        items.add(SettingCell.Factory.of(31, 0xFF8A6CFF, 0xFF5A7BEF, R.drawable.settings_gift, "Ghostgram Gifts"));
+        items.add(SettingCell.Factory.of(32, 0xFF38A88A, 0xFF247D68, R.drawable.settings_gift, "Ghostgram Server"));
+        items.add(SettingCell.Factory.of(33, 0xFF4779D8, 0xFF3159A8, R.drawable.settings_account, "Ghostgram Account"));
+        items.add(SettingCell.Factory.of(34, 0xFF38A88A, 0xFF247D68, R.drawable.settings_account, "Ghostgram Chats"));
+        items.add(SettingCell.Factory.of(35, 0xFFD49A35, 0xFF9C6D20, R.drawable.settings_account, "Ghostgram Admin"));
+        items.add(SettingCell.Factory.of(36, 0xFF9A72D8, 0xFF6944A6, R.drawable.settings_account, "Ghostgram Premium"));
 
         if (SharedSettings.experimentalSettingsAllowed.get()) {
             items.add(UItem.asShadow(null));
@@ -1001,6 +1007,24 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 30:
                 Browser.openUrl(getParentActivity(), org.telegram.owpengram.OwpengramServers.SERVER_REPO_URL);
+                break;
+            case 31:
+                presentSettingFragment(new GhostgramGiftGalleryActivity());
+                break;
+            case 32:
+                presentSettingFragment(new GhostgramServerActivity());
+                break;
+            case 33:
+                presentSettingFragment(new GhostgramAccountActivity());
+                break;
+            case 34:
+                presentSettingFragment(new GhostgramChatsActivity());
+                break;
+            case 35:
+                presentSettingFragment(new GhostgramAdminActivity());
+                break;
+            case 36:
+                presentSettingFragment(new GhostgramPremiumActivity());
                 break;
 
             case 20:

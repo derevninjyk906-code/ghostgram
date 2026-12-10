@@ -1,0 +1,91 @@
+name: Ghostgram server checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ghostgram-server/**"
+      - ".github/workflows/ghostgram-server.yml"
+  push:
+    branches:
+      - main
+      - "test/**"
+      - "feature/**"
+    paths:
+      - "ghostgram-server/**"
+      - ".github/workflows/ghostgram-server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test Ghostgram API and database schema
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ghostgram
+          POSTGRES_USER: ghostgram
+          POSTGRES_PASSWORD: ghostgram_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ghostgram -d ghostgram"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: ghostgram-server
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Apply database schema
+        env:
+          PGPASSWORD: ghostgram_test
+        run: psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/schema.sql
+      - name: Apply Ghostgram Stars migration (idempotency check)
+        env:
+          PGPASSWORD: ghostgram_test
+        run: psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/002_ghostgram_stars.sql
+      - name: Apply Ghostgram messaging migration (idempotency check)
+        env:
+          PGPASSWORD: ghostgram_test
+        run: |
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/003_ghostgram_messaging.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/003_ghostgram_messaging.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
+      - name: Apply Ghostgram gift crafting and NFT catalog migrations (idempotency check)
+        env:
+          PGPASSWORD: ghostgram_test
+        run: |
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/005_gift_crafting.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/005_gift_crafting.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/006_nft_visual_metadata.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/006_nft_visual_metadata.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/007_nft_collections_expansion.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/007_nft_collections_expansion.sql
+      - name: Verify starter gift catalog and Stars tables
+        env:
+          PGPASSWORD: ghostgram_test
+        run: |
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc 'SELECT COUNT(*) FROM gifts')" = "4"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc 'SELECT COUNT(*) FROM nft_collections')" = "12"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='nft_collections' AND column_name IN ('model_key','backdrop_key','symbol_key','pattern_key','traits')")" = "5"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('star_wallets','star_transactions')")" = "2"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('conversations','messages')")" = "2"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('premium_entitlements','calls','call_signals')")" = "3"
+      - name: Run tests
+        run: npm test
+      - name: Build API container image
+        run: docker build -t ghostgram-api:test .
