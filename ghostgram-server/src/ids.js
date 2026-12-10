@@ -6,5 +6,5 @@ export function createVirtualId() {
 }
 
 export function isCollectibleId(value) {
-  return typeof value === "string" && /^\\+888 [0-9]{4,8}$/.test(value);
+  return typeof value === "string" && /^\+888 [0-9]{4,8}$/.test(value);
 }
