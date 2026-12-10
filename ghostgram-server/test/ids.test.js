@@ -4,7 +4,7 @@ import { createVirtualId, isCollectibleId } from "../src/ids.js";
 
 test("generated virtual IDs use the internal +1 format", () => {
   const id = createVirtualId();
-  assert.match(id, /^\+1 [0-9]{4} [0-9]{4}$/);
+  assert.match(id, /^[+]1 [0-9]{4} [0-9]{4}$/);
 });
 
 test("collectible IDs accept +888 followed by 4 to 8 digits", () => {
