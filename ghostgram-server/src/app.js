@@ -196,7 +196,7 @@ export function createApp({ pool, env = process.env }) {
 
   app.post("/v1/chats", requireAuth, messageLimiter, async (req, res, next) => {
     const recipientKey = String(req.body?.username ?? req.body?.recipient ?? "").trim().toLowerCase();
-    if (!/^(?:[a-z0-9_]{3,32}|\\+[0-9]{1,3} [0-9 ]{4,20})$/.test(recipientKey)) {
+    if (!/^(?:[a-z0-9_]{3,32}|\+[0-9]{1,3} [0-9 ]{4,20})$/.test(recipientKey)) {
       return res.status(400).json({ error: "invalid_recipient" });
     }
     try {
