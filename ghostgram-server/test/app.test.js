@@ -380,8 +380,6 @@ test("malformed JSON receives a client error instead of an internal server error
 });
 
 
-import jwt from "jsonwebtoken";
-
 function createMessagingTestServer() {
   const calls = [];
   const user = { id: "11111111-1111-4111-8111-111111111111", username: "demo", ghostgram_id: "+1 1234 5678", created_at: "2026-12-10T00:00:00.000Z" };
