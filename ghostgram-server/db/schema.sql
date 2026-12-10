@@ -45,6 +45,17 @@ CREATE TABLE IF NOT EXISTS user_gifts (
 
 CREATE INDEX IF NOT EXISTS user_gifts_owner_idx ON user_gifts(owner_user_id, acquired_at DESC);
 
+CREATE TABLE IF NOT EXISTS gift_transfers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    gift_instance_id UUID NOT NULL REFERENCES user_gifts(id) ON DELETE CASCADE,
+    from_user_id UUID NOT NULL REFERENCES users(id),
+    to_user_id UUID NOT NULL REFERENCES users(id),
+    transferred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (from_user_id <> to_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS gift_transfers_instance_idx ON gift_transfers(gift_instance_id, transferred_at DESC);
+
 INSERT INTO gifts (code, title, description, rarity, image_key) VALUES
     ('silver-comet', 'Silver Comet', 'A bright trail across the Ghostgram night.', 'common', 'silver-comet'),
     ('moon-orchid', 'Moon Orchid', 'A quiet bloom with a pearlescent glow.', 'rare', 'moon-orchid'),
