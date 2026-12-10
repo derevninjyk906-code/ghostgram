@@ -108,7 +108,6 @@ public class GhostgramServerActivity extends UniversalFragment {
                 return;
             }
             preferences().edit().putString(KEY_URL, value).apply();
-            refresh();
             showMessage("Saved", "The Ghostgram server address was saved on this device.");
         });
         showDialog(builder.create());
@@ -138,9 +137,11 @@ public class GhostgramServerActivity extends UniversalFragment {
 
         Context context = getParentActivity();
         if (context == null) return;
-        AlertDialog progress = new AlertDialog(context, AlertDialog.ALERT_TYPE_SPINNER);
-        progress.setCanCancel(false);
-        progress.setMessage("Checking Ghostgram server…");
+        AlertDialog.Builder progressBuilder = new AlertDialog.Builder(context, getResourceProvider());
+        progressBuilder.setTitle("Ghostgram Server");
+        progressBuilder.setMessage("Checking server connection…");
+        AlertDialog progress = progressBuilder.create();
+        progress.setCancelable(false);
         showDialog(progress);
 
         NETWORK.execute(() -> {
