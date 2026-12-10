@@ -29,13 +29,13 @@ function fixture() {
         const user = [caller, callee].find(item => item.username === params[0]);
         return { rows: user ? [user] : [] };
       }
-      if (sql.includes("FROM premium_entitlements WHERE user_id = $1")) {
-        return { rows: premiumExpiry ? [{ expiresAt: premiumExpiry }] : [] };
-      }
       if (sql.includes("DELETE FROM premium_entitlements")) {
         const existed = !!premiumExpiry;
         premiumExpiry = null;
         return { rows: existed ? [{ user_id: caller.id }] : [], rowCount: existed ? 1 : 0 };
+      }
+      if (sql.includes("FROM premium_entitlements WHERE user_id = $1")) {
+        return { rows: premiumExpiry ? [{ expiresAt: premiumExpiry }] : [] };
       }
       if (sql.includes("SELECT id FROM calls WHERE status IN")) return { rows: [] };
       if (sql.includes("UPDATE calls SET status = 'accepted'")) {
