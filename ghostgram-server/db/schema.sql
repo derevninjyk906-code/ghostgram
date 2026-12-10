@@ -1,11 +1,5 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-CREATE SEQUENCE IF NOT EXISTS ghostgram_virtual_id_seq
-    START WITH 10000000
-    MINVALUE 10000000
-    MAXVALUE 99999999
-    NO CYCLE;
-
 CREATE SEQUENCE IF NOT EXISTS ghostgram_gift_serial_seq
     START WITH 1
     MINVALUE 1
@@ -26,7 +20,7 @@ CREATE TABLE IF NOT EXISTS collectible_ids (
     assigned_at TIMESTAMPTZ,
     assigned_by VARCHAR(64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT collectible_id_format CHECK (number ~ '^\+888 [0-9]{4,8}$')
+    CONSTRAINT collectible_id_format CHECK (number ~ '^[+]888 [0-9]{4,8}$')
 );
 
 CREATE TABLE IF NOT EXISTS gifts (
