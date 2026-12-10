@@ -112,7 +112,15 @@ export function createApp({ pool, env = process.env }) {
       if (!login || typeof password !== "string") return res.status(400).json({ error: "invalid_credentials" });
 
       const result = await pool.query(
-        "SELECT id, username, password_hash, ghostgram_id, created_at FROM users WHERE lower(username) = $1 OR lower(ghostgram_id) = $1 LIMIT 1",
+        `SELECT u.id, u.username, u.password_hash, u.ghostgram_id, u.created_at
+         FROM users u
+         WHERE lower(u.username) = $1
+            OR lower(u.ghostgram_id) = $1
+            OR EXISTS (
+              SELECT 1 FROM collectible_ids ci
+              WHERE ci.owner_user_id = u.id AND lower(ci.number) = $1
+            )
+         LIMIT 1`,
         [login]
       );
       const row = result.rows[0];
@@ -157,12 +165,11 @@ export function createApp({ pool, env = process.env }) {
   app.get("/v1/me/collectible-ids", requireAuth, async (req, res, next) => {
     try {
       const result = await pool.query(
-        `SELECT number, assigned_at AS "assignedAt",
-                (number = $2) AS active
+        `SELECT number, assigned_at AS "assignedAt", TRUE AS active
          FROM collectible_ids
          WHERE owner_user_id = $1
          ORDER BY assigned_at DESC NULLS LAST, number`,
-        [req.user.id, req.user.ghostgramId]
+        [req.user.id]
       );
       res.json({ collectibleIds: result.rows });
     } catch (error) {
@@ -277,9 +284,10 @@ export function createApp({ pool, env = process.env }) {
            ON CONFLICT (number) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id, assigned_at = NOW(), assigned_by = 'admin'`,
           [number, user.id]
         );
-        await client.query("UPDATE users SET ghostgram_id = $1, updated_at = NOW() WHERE id = $2", [number, user.id]);
+        // A collectible ID is an additional login alias; it must not replace the
+        // account's permanent +1/+44 virtual ID.
         await client.query("COMMIT");
-        res.json({ assigned: true, username: user.username, previousId: user.ghostgram_id, ghostgramId: number });
+        res.json({ assigned: true, username: user.username, collectibleId: number, ghostgramId: user.ghostgram_id });
       } catch (error) {
         await client.query("ROLLBACK");
         if (error.code === "23505") return res.status(409).json({ error: "number_already_in_use" });
