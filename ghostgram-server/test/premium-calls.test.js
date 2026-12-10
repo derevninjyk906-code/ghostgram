@@ -25,6 +25,10 @@ function fixture() {
         const user = [caller, callee].find(item => item.username === params[0] || item.ghostgram_id.toLowerCase() === params[0]);
         return { rows: user ? [user] : [] };
       }
+      if (sql.includes("FROM users WHERE username = $1")) {
+        const user = [caller, callee].find(item => item.username === params[0]);
+        return { rows: user ? [user] : [] };
+      }
       if (sql.includes("FROM premium_entitlements WHERE user_id = $1")) {
         return { rows: premiumExpiry ? [{ expiresAt: premiumExpiry }] : [] };
       }
