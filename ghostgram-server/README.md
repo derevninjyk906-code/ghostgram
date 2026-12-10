@@ -104,9 +104,14 @@ The API initializes its idempotent schema and Stars migration on startup. The ge
 
 ### NFT visual metadata
 
-The four initial Ghostgram-native NFT collections expose a model key, backdrop key,
+The twelve Ghostgram-native NFT collections expose a model key, backdrop key,
 symbol key, pattern key, and trait list through `GET /v1/nfts/collections`.
 Minted items snapshot those visual properties and their edition number in item
 metadata. The Android collectibles screen renders original layered vector-style
 preview artwork and displays the traits. These previews are 2D procedural artwork,
 not polygonal 3D meshes or blockchain token metadata.
+
+
+The expanded catalog includes Ghost Silver, Midnight Orchid, Phantom Crown,
+Eclipse One, Frost Warden, Neon Revenant, Aurora Fox, Obsidian Dragon,
+Celestial Compass, Starfall Engine, Crimson Phoenix, and Void Monarch.
