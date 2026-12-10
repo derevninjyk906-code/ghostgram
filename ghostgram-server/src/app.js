@@ -377,13 +377,19 @@ export function createApp({ pool, env = process.env }) {
       const result = await pool.query(
         `SELECT c.slug, c.title, c.description, c.rarity,
                 c.image_key AS "imageKey", c.max_supply AS "maxSupply",
+                c.model_key AS "modelKey", c.backdrop_key AS "backdropKey",
+                c.symbol_key AS "symbolKey", c.pattern_key AS "patternKey",
+                c.traits AS attributes,
                 COUNT(i.id)::int AS "mintedCount"
          FROM nft_collections c
          LEFT JOIN nft_items i ON i.collection_id = c.id
          GROUP BY c.id
          ORDER BY CASE c.rarity WHEN 'common' THEN 1 WHEN 'rare' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END, c.title`
       );
-      res.json({ collections: result.rows });
+      res.json({ collections: result.rows.map(collection => ({
+        ...collection,
+        remainingSupply: collection.maxSupply == null ? null : Math.max(0, collection.maxSupply - collection.mintedCount)
+      })) });
     } catch (error) {
       next(error);
     }
@@ -1012,11 +1018,20 @@ export function createApp({ pool, env = process.env }) {
 
       const minted = [];
       for (let index = 0; index < quantity; index++) {
+        const tokenNumber = maxTokenNumber + index + 1;
+        const metadata = {
+          modelKey: collection.modelKey,
+          backdropKey: collection.backdropKey,
+          symbolKey: collection.symbolKey,
+          patternKey: collection.patternKey,
+          attributes: collection.traits || [],
+          edition: tokenNumber
+        };
         const inserted = await client.query(
-          `INSERT INTO nft_items (collection_id, token_number, owner_user_id, minted_by)
-           VALUES ($1, $2, $3, 'admin')
-           RETURNING id, token_number AS "tokenNumber", minted_at AS "mintedAt"`,
-          [collection.id, maxTokenNumber + index + 1, user.id]
+          `INSERT INTO nft_items (collection_id, token_number, owner_user_id, minted_by, metadata)
+           VALUES ($1, $2, $3, 'admin', $4::jsonb)
+           RETURNING id, token_number AS "tokenNumber", minted_at AS "mintedAt", metadata`,
+          [collection.id, tokenNumber, user.id, JSON.stringify(metadata)]
         );
         minted.push(inserted.rows[0]);
       }
@@ -1024,7 +1039,11 @@ export function createApp({ pool, env = process.env }) {
       res.status(201).json({
         minted,
         owner: user.username,
-        collection: { slug: collection.slug, title: collection.title }
+        collection: {
+          slug: collection.slug, title: collection.title, rarity: collection.rarity,
+          modelKey: collection.modelKey, backdropKey: collection.backdropKey,
+          symbolKey: collection.symbolKey, patternKey: collection.patternKey
+        }
       });
     } catch (error) {
       if (client) {
