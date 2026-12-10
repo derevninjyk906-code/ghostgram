@@ -122,7 +122,13 @@ function createNftAdminServer({ mintedCount = 0, maxSupply = 10 } = {}) {
     query: async (sql, params = []) => {
       calls.push({ scope: "pool", sql, params });
       if (sql.includes("FROM nft_collections c")) {
-        return { rows: [{ slug: "ghost-silver", title: "Ghost Silver", mintedCount }] };
+        return { rows: [{
+          slug: "ghost-silver", title: "Ghost Silver", rarity: "common",
+          modelKey: "spectral-mask", backdropKey: "silver-aurora",
+          symbolKey: "ghost-mark", patternKey: "constellation",
+          attributes: [{ trait_type: "Finish", value: "Polished Chrome" }],
+          maxSupply, mintedCount
+        }] };
       }
       throw new Error("Unexpected pool query: " + sql);
     },
@@ -132,7 +138,12 @@ function createNftAdminServer({ mintedCount = 0, maxSupply = 10 } = {}) {
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
         if (sql.includes("FROM users WHERE username")) return { rows: [{ id: "user-1", username: "demo" }] };
         if (sql.includes("FROM nft_collections WHERE slug")) {
-          return { rows: [{ id: "collection-1", slug: "ghost-silver", title: "Ghost Silver", maxSupply }] };
+          return { rows: [{
+            id: "collection-1", slug: "ghost-silver", title: "Ghost Silver", maxSupply,
+            rarity: "common", modelKey: "spectral-mask", backdropKey: "silver-aurora",
+            symbolKey: "ghost-mark", patternKey: "constellation",
+            traits: [{ trait_type: "Finish", value: "Polished Chrome" }]
+          }] };
         }
         if (sql.includes("SELECT COUNT(*)::int AS count")) return { rows: [{ count: mintedCount, maxTokenNumber: mintedCount }] };
         if (sql.includes("INSERT INTO nft_items")) {
@@ -174,6 +185,7 @@ test("admin can mint numbered Ghostgram NFTs for an account", async t => {
   assert.equal(body.minted.length, 2);
   assert.deepEqual(body.minted.map(item => item.tokenNumber), [1, 2]);
   assert.equal(body.owner, "demo");
+  assert.equal(fixture.calls.some(call => call.sql.includes("metadata")), true);
 });
 
 test("NFT minting enforces collection supply limits", async t => {
@@ -613,4 +625,17 @@ test("gift crafting rejects legendary and unknown rarity recipes", async t => {
     assert.equal(response.status, 400);
   }
   assert.equal(fixture.calls.some(call => call.sql.includes("DELETE FROM user_gifts")), false);
+});
+
+
+test("NFT collection catalog exposes model, backdrop, traits and remaining supply", async t => {
+  const fixture = createNftAdminServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/nfts/collections");
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.collections[0].modelKey, "spectral-mask");
+  assert.equal(body.collections[0].backdropKey, "silver-aurora");
+  assert.equal(body.collections[0].attributes[0].value, "Polished Chrome");
+  assert.equal(body.collections[0].remainingSupply, 10);
 });
