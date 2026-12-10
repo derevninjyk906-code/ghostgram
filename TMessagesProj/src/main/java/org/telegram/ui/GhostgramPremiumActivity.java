@@ -125,8 +125,7 @@ public class GhostgramPremiumActivity extends UniversalFragment {
                 if (getParentActivity() != null) {
                     showMessage(resultTitle, resultMessage);
                     if (completed) {
-                        SharedPreferences premium = ApplicationLoader.applicationContext.getSharedPreferences(PREMIUM_PREFS, Context.MODE_PRIVATE);
-                        getAdapter().update(true);
+                        if (listView != null) listView.adapter.update(true);
                     }
                 }
             });
