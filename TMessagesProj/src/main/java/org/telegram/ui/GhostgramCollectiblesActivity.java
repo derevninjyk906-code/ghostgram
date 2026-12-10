@@ -52,7 +52,6 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
     @Override public void onResume() {
         super.onResume();
         refresh();
-        loadNftCatalog();
     }
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
@@ -140,6 +139,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
 
     private void loadNftCatalog() {
         if (catalogLoading) return;
+        if (!collections.isEmpty()) { showNftCatalogDialog(); return; }
         String base = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
                 .getString("base_url", "").trim();
         if (base.isEmpty()) {
