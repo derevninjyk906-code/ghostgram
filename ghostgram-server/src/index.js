@@ -20,11 +20,13 @@ const starsMigration = await readFile(new URL("../db/migrations/002_ghostgram_st
 const messagingMigration = await readFile(new URL("../db/migrations/003_ghostgram_messaging.sql", import.meta.url), "utf8");
 const premiumCallsMigration = await readFile(new URL("../db/migrations/004_ghostgram_premium_calls.sql", import.meta.url), "utf8");
 const giftCraftingMigration = await readFile(new URL("../db/migrations/005_gift_crafting.sql", import.meta.url), "utf8");
+const nftVisualsMigration = await readFile(new URL("../db/migrations/006_nft_visual_metadata.sql", import.meta.url), "utf8");
 await pool.query(schema);
 await pool.query(starsMigration);
 await pool.query(messagingMigration);
 await pool.query(premiumCallsMigration);
 await pool.query(giftCraftingMigration);
+await pool.query(nftVisualsMigration);
 
 const app = createApp({ pool });
 const server = app.listen(port, "0.0.0.0", () => {
