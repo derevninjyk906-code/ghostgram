@@ -51,6 +51,7 @@ public class GhostgramChatsActivity extends UniversalFragment {
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asButton(1, "New chat"));
         items.add(UItem.asButton(2, loading ? "Refreshing…" : "Refresh chats"));
+        items.add(UItem.asButton(5, "Check for incoming call"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Conversations"));
         if (chats.isEmpty()) {
@@ -72,6 +73,7 @@ public class GhostgramChatsActivity extends UniversalFragment {
     protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) showNewChatDialog();
         else if (item.id == 2) loadChats();
+        else if (item.id == 5) checkActiveCall();
         else if (item.id >= 100 && item.id < 100 + chats.size()) {
             Chat chat = chats.get(item.id - 100);
             presentFragment(new GhostgramChatActivity(chat.id, chat.username));
@@ -89,6 +91,22 @@ public class GhostgramChatsActivity extends UniversalFragment {
                 .getString("access_token", "");
     }
 
+    private void checkActiveCall() {
+        request("GET", "/v1/calls/active", null, response -> {
+            JSONObject call = response.optJSONObject("call");
+            if (call == null) {
+                showError("There is no active Ghostgram call.");
+                return;
+            }
+            String me = ApplicationLoader.applicationContext.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE).getString("username", "");
+            String caller = call.optString("callerUsername", "");
+            String callee = call.optString("calleeUsername", "");
+            String callStatus = call.optString("status", "");
+            boolean isIncoming = me.equalsIgnoreCase(callee) && "ringing".equals(callStatus);
+            String peer = me.equalsIgnoreCase(caller) ? callee : caller;
+            presentFragment(new GhostgramCallActivity(call.optString("id", ""), peer, isIncoming));
+        });
+    }
     private void showNewChatDialog() {
         Context context = getParentActivity();
         if (context == null) return;
