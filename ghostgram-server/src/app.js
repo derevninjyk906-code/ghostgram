@@ -997,7 +997,10 @@ export function createApp({ pool, env = process.env }) {
         return res.status(404).json({ error: "user_not_found" });
       }
       const collectionResult = await client.query(
-        "SELECT id, slug, title, max_supply AS \"maxSupply\" FROM nft_collections WHERE slug = $1 FOR UPDATE",
+        `SELECT id, slug, title, rarity, max_supply AS "maxSupply",
+                model_key AS "modelKey", backdrop_key AS "backdropKey",
+                symbol_key AS "symbolKey", pattern_key AS "patternKey", traits
+         FROM nft_collections WHERE slug = $1 FOR UPDATE`,
         [collectionSlug]
       );
       const collection = collectionResult.rows[0];
