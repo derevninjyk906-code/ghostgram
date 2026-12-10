@@ -1,0 +1,264 @@
+import express from "express";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { timingSafeEqual } from "node:crypto";
+import { createVirtualId, isCollectibleId } from "./ids.js";
+
+const starterGifts = [
+  { code: "silver-comet", title: "Silver Comet", rarity: "common", imageKey: "silver-comet" },
+  { code: "moon-orchid", title: "Moon Orchid", rarity: "rare", imageKey: "moon-orchid" },
+  { code: "phantom-crown", title: "Phantom Crown", rarity: "epic", imageKey: "phantom-crown" },
+  { code: "eclipse-heart", title: "Eclipse Heart", rarity: "legendary", imageKey: "eclipse-heart" }
+];
+
+function safeSecretEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function publicUser(row) {
+  return {
+    id: row.id,
+    username: row.username,
+    ghostgramId: row.ghostgram_id,
+    createdAt: row.created_at
+  };
+}
+
+export function createApp({ pool, env = process.env }) {
+  if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
+    throw new Error("JWT_SECRET must contain at least 32 characters");
+  }
+  if (!env.ADMIN_API_KEY || env.ADMIN_API_KEY.length < 32) {
+    throw new Error("ADMIN_API_KEY must contain at least 32 characters");
+  }
+
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(helmet());
+  app.use(express.json({ limit: "32kb" }));
+
+  if (env.CORS_ORIGIN) {
+    app.use((req, res, next) => {
+      const origin = req.get("origin");
+      if (origin === env.CORS_ORIGIN) {
+        res.setHeader("Access-Control-Allow-Origin", env.CORS_ORIGIN);
+        res.setHeader("Vary", "Origin");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Key");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      }
+      if (req.method === "OPTIONS") return res.sendStatus(204);
+      next();
+    });
+  }
+
+  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
+  const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
+
+  app.get("/health", async (_req, res) => {
+    try {
+      await pool.query("SELECT 1");
+      res.json({ ok: true, service: "ghostgram-api" });
+    } catch {
+      res.status(503).json({ ok: false, error: "database_unavailable" });
+    }
+  });
+
+  app.post("/v1/auth/register", authLimiter, async (req, res, next) => {
+    try {
+      const username = String(req.body?.username ?? "").trim().toLowerCase();
+      const password = req.body?.password;
+      if (!/^[a-z0-9_]{3,32}$/.test(username)) {
+        return res.status(400).json({ error: "invalid_username", message: "Username must be 3–32 letters, digits or underscores." });
+      }
+      if (typeof password !== "string" || password.length < 10 || password.length > 72) {
+        return res.status(400).json({ error: "invalid_password", message: "Password must be 10–72 characters." });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12);
+      let result;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const ghostgramId = createVirtualId();
+        try {
+          result = await pool.query(
+            "INSERT INTO users (username, password_hash, ghostgram_id) VALUES ($1, $2, $3) RETURNING id, username, ghostgram_id, created_at",
+            [username, passwordHash, ghostgramId]
+          );
+          break;
+        } catch (error) {
+          if (error.code === "23505" && error.constraint === "users_ghostgram_id_key") continue;
+          if (error.code === "23505") return res.status(409).json({ error: "username_taken" });
+          throw error;
+        }
+      }
+      if (!result) return res.status(503).json({ error: "id_allocation_failed" });
+
+      const user = publicUser(result.rows[0]);
+      const token = jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: "12h", issuer: "ghostgram" });
+      res.status(201).json({ user, token });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/auth/login", authLimiter, async (req, res, next) => {
+    try {
+      const login = String(req.body?.login ?? "").trim().toLowerCase();
+      const password = req.body?.password;
+      if (!login || typeof password !== "string") return res.status(400).json({ error: "invalid_credentials" });
+
+      const result = await pool.query(
+        "SELECT id, username, password_hash, ghostgram_id, created_at FROM users WHERE lower(username) = $1 OR lower(ghostgram_id) = $1 LIMIT 1",
+        [login]
+      );
+      const row = result.rows[0];
+      if (!row || !(await bcrypt.compare(password, row.password_hash))) {
+        return res.status(401).json({ error: "invalid_credentials" });
+      }
+      const user = publicUser(row);
+      const token = jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: "12h", issuer: "ghostgram" });
+      res.json({ user, token });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  const requireAuth = async (req, res, next) => {
+    try {
+      const value = req.get("authorization") ?? "";
+      const match = value.match(/^Bearer (.+)$/i);
+      if (!match) return res.status(401).json({ error: "unauthorized" });
+      const payload = jwt.verify(match[1], env.JWT_SECRET, { issuer: "ghostgram" });
+      const result = await pool.query(
+        "SELECT id, username, ghostgram_id, created_at FROM users WHERE id = $1",
+        [payload.sub]
+      );
+      if (!result.rows[0]) return res.status(401).json({ error: "unauthorized" });
+      req.user = publicUser(result.rows[0]);
+      next();
+    } catch {
+      res.status(401).json({ error: "unauthorized" });
+    }
+  };
+
+  const requireAdmin = (req, res, next) => {
+    if (!safeSecretEqual(req.get("x-admin-key"), env.ADMIN_API_KEY)) {
+      return res.status(403).json({ error: "forbidden" });
+    }
+    next();
+  };
+
+  app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
+
+  app.get("/v1/gifts/catalog", async (_req, res, next) => {
+    try {
+      const result = await pool.query(
+        "SELECT code, title, description, rarity, image_key AS \"imageKey\" FROM gifts ORDER BY CASE rarity WHEN 'common' THEN 1 WHEN 'rare' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END, title"
+      );
+      res.json({ gifts: result.rows.length ? result.rows : starterGifts });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/v1/me/gifts", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query(
+        `SELECT ug.id, g.code, g.title, g.rarity, g.image_key AS "imageKey",
+                ug.serial_number AS "serialNumber", ug.acquired_at AS "acquiredAt"
+         FROM user_gifts ug JOIN gifts g ON g.id = ug.gift_id
+         WHERE ug.owner_user_id = $1 ORDER BY ug.acquired_at DESC`,
+        [req.user.id]
+      );
+      res.json({ gifts: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/admin/collectible-ids/assign", adminLimiter, requireAdmin, async (req, res, next) => {
+    try {
+      const username = String(req.body?.username ?? "").trim().toLowerCase();
+      const number = String(req.body?.number ?? "").trim();
+      if (!/^[a-z0-9_]{3,32}$/.test(username) || !isCollectibleId(number)) {
+        return res.status(400).json({ error: "invalid_assignment" });
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const userResult = await client.query(
+          "SELECT id, username, ghostgram_id FROM users WHERE username = $1 FOR UPDATE",
+          [username]
+        );
+        const user = userResult.rows[0];
+        if (!user) {
+          await client.query("ROLLBACK");
+          return res.status(404).json({ error: "user_not_found" });
+        }
+        const existing = await client.query("SELECT owner_user_id FROM collectible_ids WHERE number = $1 FOR UPDATE", [number]);
+        if (existing.rows[0]?.owner_user_id && existing.rows[0].owner_user_id !== user.id) {
+          await client.query("ROLLBACK");
+          return res.status(409).json({ error: "number_already_assigned" });
+        }
+        await client.query(
+          `INSERT INTO collectible_ids (number, owner_user_id, assigned_at, assigned_by)
+           VALUES ($1, $2, NOW(), 'admin')
+           ON CONFLICT (number) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id, assigned_at = NOW(), assigned_by = 'admin'`,
+          [number, user.id]
+        );
+        await client.query("UPDATE users SET ghostgram_id = $1, updated_at = NOW() WHERE id = $2", [number, user.id]);
+        await client.query("COMMIT");
+        res.json({ assigned: true, username: user.username, previousId: user.ghostgram_id, ghostgramId: number });
+      } catch (error) {
+        await client.query("ROLLBACK");
+        if (error.code === "23505") return res.status(409).json({ error: "number_already_in_use" });
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/admin/gifts/grant", adminLimiter, requireAdmin, async (req, res, next) => {
+    try {
+      const username = String(req.body?.username ?? "").trim().toLowerCase();
+      const giftCode = String(req.body?.giftCode ?? "").trim();
+      const quantity = Number(req.body?.quantity ?? 1);
+      if (!/^[a-z0-9_]{3,32}$/.test(username) || !/^[a-z0-9-]{2,48}$/.test(giftCode) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+        return res.status(400).json({ error: "invalid_grant" });
+      }
+      const userResult = await pool.query("SELECT id FROM users WHERE username = $1", [username]);
+      if (!userResult.rows[0]) return res.status(404).json({ error: "user_not_found" });
+      const giftResult = await pool.query("SELECT id FROM gifts WHERE code = $1", [giftCode]);
+      if (!giftResult.rows[0]) return res.status(404).json({ error: "gift_not_found" });
+
+      const granted = [];
+      for (let index = 0; index < quantity; index++) {
+        const serial = await pool.query("SELECT COALESCE(MAX(serial_number), 0) + 1 AS next FROM user_gifts WHERE gift_id = $1", [giftResult.rows[0].id]);
+        const inserted = await pool.query(
+          "INSERT INTO user_gifts (owner_user_id, gift_id, serial_number) VALUES ($1, $2, $3) RETURNING id, serial_number",
+          [userResult.rows[0].id, giftResult.rows[0].id, serial.rows[0].next]
+        );
+        granted.push(inserted.rows[0]);
+      }
+      res.status(201).json({ granted });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.use((error, _req, res, _next) => {
+    // Keep internal database details out of API responses.
+    console.error(error);
+    res.status(500).json({ error: "internal_server_error" });
+  });
+
+  return app;
+}
