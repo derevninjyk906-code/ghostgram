@@ -90,7 +90,7 @@ for (const giftSlug of GIFT_SLUGS) {
     const documentId = String(model.documentId ?? "");
     // Telegram document IDs are decimal integers. Validate before using the
     // value in a local path so untrusted API data cannot escape the asset folder.
-    if (!/^\\d{1,30}$/.test(documentId)) {
+    if (!/^\d{1,30}$/.test(documentId)) {
       throw new Error(`Invalid documentId in ${giftSlug}: ${documentId || "(missing)"}`);
     }
     const modelName = String(model.name ?? model.telegramName ?? documentId);
