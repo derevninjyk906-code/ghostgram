@@ -100,3 +100,13 @@ The repository includes a Render Blueprint at the repository root. To create a t
 Important free-tier limitations: the web service sleeps after 15 minutes without inbound traffic and can take about a minute to wake. The free PostgreSQL database expires after 30 days and is only suitable for disposable test data. Do not use real personal information or rely on it for permanent accounts. No payment method is needed for this test setup; do not upgrade or add billing details.
 
 The API initializes its idempotent schema and Stars migration on startup. The generated admin key remains a server-side secret and must never be copied into the Android app or shared publicly.
+
+
+### NFT visual metadata
+
+The four initial Ghostgram-native NFT collections expose a model key, backdrop key,
+symbol key, pattern key, and trait list through `GET /v1/nfts/collections`.
+Minted items snapshot those visual properties and their edition number in item
+metadata. The Android collectibles screen renders original layered vector-style
+preview artwork and displays the traits. These previews are 2D procedural artwork,
+not polygonal 3D meshes or blockchain token metadata.
