@@ -44,6 +44,7 @@ function fixture() {
       if (sql.includes("SELECT c.id, c.media_type")) {
         return { rows: [{ id: callId, mediaType: "audio", status: callStatus, callerUserId: caller.id, calleeUserId: callee.id, callerUsername: caller.username, calleeUsername: callee.username }] };
       }
+      if (sql.includes("INSERT INTO call_signals")) return { rows: [{ id: ++signalId }] };
       if (sql.includes("SELECT id FROM calls WHERE id = $1 AND (caller_user_id = $2 OR callee_user_id = $2)")) {
         return { rows: [{ id: callId }] };
       }
