@@ -379,6 +379,9 @@ export function createApp({ pool, env = process.env }) {
     if (!/^[a-z0-9_]{3,32}$/.test(targetUsername)) {
       return res.status(400).json({ error: "invalid_recipient" });
     }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.instanceId)) {
+      return res.status(400).json({ error: "invalid_gift_id" });
+    }
 
     let client;
     try {
@@ -568,30 +571,54 @@ export function createApp({ pool, env = process.env }) {
   });
 
   app.post("/v1/admin/gifts/grant", adminLimiter, requireAdmin, async (req, res, next) => {
+    const username = String(req.body?.username ?? "").trim().toLowerCase();
+    const giftCode = String(req.body?.giftCode ?? "").trim();
+    const quantity = Number(req.body?.quantity ?? 1);
+    if (!/^[a-z0-9_]{3,32}$/.test(username) ||
+        !/^[a-z0-9-]{2,48}$/.test(giftCode) ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+      return res.status(400).json({ error: "invalid_grant" });
+    }
+
+    let client;
     try {
-      const username = String(req.body?.username ?? "").trim().toLowerCase();
-      const giftCode = String(req.body?.giftCode ?? "").trim();
-      const quantity = Number(req.body?.quantity ?? 1);
-      if (!/^[a-z0-9_]{3,32}$/.test(username) || !/^[a-z0-9-]{2,48}$/.test(giftCode) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
-        return res.status(400).json({ error: "invalid_grant" });
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const userResult = await client.query(
+        "SELECT id FROM users WHERE username = $1 FOR UPDATE",
+        [username]
+      );
+      if (!userResult.rows[0]) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "user_not_found" });
       }
-      const userResult = await pool.query("SELECT id FROM users WHERE username = $1", [username]);
-      if (!userResult.rows[0]) return res.status(404).json({ error: "user_not_found" });
-      const giftResult = await pool.query("SELECT id FROM gifts WHERE code = $1", [giftCode]);
-      if (!giftResult.rows[0]) return res.status(404).json({ error: "gift_not_found" });
+      const giftResult = await client.query(
+        "SELECT id FROM gifts WHERE code = $1",
+        [giftCode]
+      );
+      if (!giftResult.rows[0]) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "gift_not_found" });
+      }
 
       const granted = [];
       for (let index = 0; index < quantity; index++) {
-        const serial = await pool.query("SELECT nextval('ghostgram_gift_serial_seq') AS next");
-        const inserted = await pool.query(
+        const serial = await client.query("SELECT nextval('ghostgram_gift_serial_seq') AS next");
+        const inserted = await client.query(
           "INSERT INTO user_gifts (owner_user_id, gift_id, serial_number) VALUES ($1, $2, $3) RETURNING id, serial_number",
           [userResult.rows[0].id, giftResult.rows[0].id, serial.rows[0].next]
         );
         granted.push(inserted.rows[0]);
       }
+      await client.query("COMMIT");
       res.status(201).json({ granted });
     } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
       next(error);
+    } finally {
+      client?.release();
     }
   });
 
