@@ -1,0 +1,128 @@
+name: Android build
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "TMessagesProj/**"
+      - "TMessagesProj_AppStandalone/**"
+      - "buildSrc/**"
+      - "gradle/**"
+      - "scripts/**"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - ".github/workflows/android-build.yml"
+  push:
+    branches:
+      - main
+      - "test/**"
+    paths:
+      - "TMessagesProj/**"
+      - "TMessagesProj_AppStandalone/**"
+      - "buildSrc/**"
+      - "gradle/**"
+      - "scripts/**"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - ".github/workflows/android-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug-apk:
+    name: Build Ghostgram debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+
+      - name: Install Android toolchain
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Prepare local build configuration
+        shell: bash
+        run: |
+          printf 'sdk.dir=%s\\n' "$ANDROID_HOME" > local.properties
+          mkdir -p TMessagesProj/config
+          keytool -genkeypair -v \
+            -keystore TMessagesProj/config/release.keystore \
+            -storepass android \
+            -alias androidkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Ghostgram CI, OU=Build, O=Ghostgram, L=Local, ST=Local, C=US"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          path = Path("TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java")
+          source = path.read_text(encoding="utf-8")
+          source, id_count = re.subn(
+              r"public static int APP_ID = \d+;",
+              "public static int APP_ID = 17349;",
+              source,
+              count=1,
+          )
+          source, hash_count = re.subn(
+              r'public static String APP_HASH = "[^"]*";',
+              'public static String APP_HASH = "344583e45741c457fe1862106095a5eb";',
+              source,
+              count=1,
+          )
+          if id_count != 1 or hash_count != 1:
+              raise SystemExit("Could not safely set the documented test API credentials")
+          path.write_text(source, encoding="utf-8")
+          PY
+
+      - name: Download collectible gift model animations
+        run: node scripts/sync-telegram-gift-models.mjs
+
+      - name: Build debug APK
+        env:
+          GRADLE_OPTS: -Dorg.gradle.workers.max=2
+        run: |
+          ./gradlew --no-daemon --stacktrace \
+            :TMessagesProj_AppStandalone:assembleAfatDebug \
+            -POWPENGRAM_BUILD=0 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostgram-debug-apk
+          path: TMessagesProj_AppStandalone/build/outputs/apk/afat/debug/app.apk
+          if-no-files-found: error
+          retention-days: 7
