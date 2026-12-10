@@ -380,7 +380,7 @@ test("malformed JSON receives a client error instead of an internal server error
 });
 
 
-function createMessagingTestServer() {
+function createMessagingTestServer({ isMember = true } = {}) {
   const calls = [];
   const user = { id: "11111111-1111-4111-8111-111111111111", username: "demo", ghostgram_id: "+1 1234 5678", created_at: "2026-12-10T00:00:00.000Z" };
   const peer = { id: "22222222-2222-4222-8222-222222222222", username: "friend", ghostgram_id: "+44 1234 5678" };
@@ -391,7 +391,7 @@ function createMessagingTestServer() {
       calls.push({ scope: "pool", sql, params });
       if (sql.includes("FROM users WHERE id")) return { rows: [user] };
       if (sql.includes("FROM users WHERE lower(username)")) return { rows: [peer] };
-      if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: [{ id: chat.id }] };
+      if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: isMember ? [{ id: chat.id }] : [] };
       if (sql.includes("UPDATE messages SET read_at")) return { rows: [] };
       if (sql.includes("FROM (") && sql.includes("FROM messages WHERE conversation_id")) return { rows: [message] };
       if (sql.includes("FROM conversations c")) return { rows: [{ id: chat.id, username: peer.username, lastMessage: message.body, unreadCount: 0 }] };
@@ -402,7 +402,7 @@ function createMessagingTestServer() {
       query: async (sql, params = []) => {
         calls.push({ scope: "client", sql, params });
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
-        if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: [{ id: chat.id }] };
+        if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: isMember ? [{ id: chat.id }] : [] };
         if (sql.includes("INSERT INTO messages")) return { rows: [message] };
         if (sql.includes("UPDATE conversations SET last_message_at")) return { rows: [] };
         throw new Error("Unexpected messaging client query: " + sql);
@@ -488,4 +488,29 @@ test("chat API refuses malformed conversation IDs before database access", async
   });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invalid_chat_id" });
+});
+
+
+test("chat API denies a signed-in user who is not a conversation member", async t => {
+  const fixture = createMessagingTestServer({ isMember: false });
+  t.after(() => fixture.server.close());
+  const url = await fixture.url;
+  const headers = { authorization: "Bearer " + fixture.token, "content-type": "application/json" };
+  const read = await fetch(url + "/v1/chats/" + fixture.chat.id + "/messages", { headers });
+  assert.equal(read.status, 404);
+  assert.deepEqual(await read.json(), { error: "chat_not_found" });
+  const send = await fetch(url + "/v1/chats/" + fixture.chat.id + "/messages", {
+    method: "POST", headers, body: JSON.stringify({ body: "No access" })
+  });
+  assert.equal(send.status, 404);
+  assert.deepEqual(await send.json(), { error: "chat_not_found" });
+  assert.equal(fixture.calls.some(call => call.sql.includes("INSERT INTO messages")), false);
+});
+
+test("chat inbox requires a valid Ghostgram session", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/chats");
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), { error: "unauthorized" });
 });
