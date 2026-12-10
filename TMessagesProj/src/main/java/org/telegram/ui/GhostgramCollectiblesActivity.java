@@ -1,6 +1,15 @@
 package org.telegram.ui;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.view.View;
 
 import org.json.JSONArray;
@@ -30,7 +39,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
         return thread;
     });
     private final ArrayList<String> gifts = new ArrayList<>();
-    private final ArrayList<String> nfts = new ArrayList<>();
+    private final ArrayList<JSONObject> nfts = new ArrayList<>();
     private boolean loading;
 
     @Override protected boolean useSimpleActionBar() { return true; }
@@ -51,7 +60,11 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("NFT collection"));
         if (nfts.isEmpty()) items.add(UItem.asButton(3, loading ? "Loading NFTs…" : "No NFTs"));
-        else for (int i = 0; i < nfts.size(); i++) items.add(UItem.asButton(1000 + i, nfts.get(i)));
+        else for (int i = 0; i < nfts.size(); i++) {
+            JSONObject nft = nfts.get(i);
+            items.add(UItem.asButton(1000 + i, nft.optString("collectionTitle", "Ghostgram NFT")
+                    + " · #" + nft.optString("tokenNumber", "?") + " · " + nft.optString("rarity", "")));
+        }
         items.add(UItem.asShadow(null));
         items.add(UItem.asButton(4, "Collectibles are app-native items, not blockchain assets"));
     }
@@ -59,6 +72,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) refresh();
         else if (item.id == 5) showCraftDialog();
+        else if (item.id >= 1000 && item.id < 1000 + nfts.size()) showNftPreview(nfts.get(item.id - 1000));
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
 
@@ -77,7 +91,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
         NETWORK.execute(() -> {
             String error = null;
             ArrayList<String> giftRows = new ArrayList<>();
-            ArrayList<String> nftRows = new ArrayList<>();
+            ArrayList<JSONObject> nftRows = new ArrayList<>();
             try {
                 JSONObject giftResponse = get(base + "/v1/me/gifts", token);
                 JSONArray giftArray = giftResponse.optJSONArray("gifts");
@@ -95,9 +109,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
                 if (nftArray != null) for (int i = 0; i < nftArray.length(); i++) {
                     JSONObject row = nftArray.optJSONObject(i);
                     if (row == null) continue;
-                    nftRows.add(row.optString("collectionTitle", "Ghostgram NFT")
-                            + " · #" + row.optString("tokenNumber", "?")
-                            + " · " + row.optString("rarity", ""));
+                    nftRows.add(row);
                 }
             } catch (Exception e) {
                 error = "Could not load collectibles. Check your connection or sign in again.";
@@ -115,6 +127,137 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
         });
     }
 
+
+
+    private void showNftPreview(JSONObject nft) {
+        Context context = getParentActivity();
+        if (context == null || nft == null) return;
+        JSONObject metadata = nft.optJSONObject("metadata");
+        if (metadata == null) metadata = new JSONObject();
+        String title = nft.optString("collectionTitle", "Ghostgram NFT") + " #" + nft.optString("tokenNumber", "?");
+        String model = metadata.optString("modelKey", nft.optString("modelKey", "ghost-emblem"));
+        String backdrop = metadata.optString("backdropKey", nft.optString("backdropKey", "midnight"));
+        String symbol = metadata.optString("symbolKey", nft.optString("symbolKey", "ghost-mark"));
+        String pattern = metadata.optString("patternKey", nft.optString("patternKey", "constellation"));
+        String rarity = nft.optString("rarity", "common");
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        NftArtworkView artwork = new NftArtworkView(context, model, backdrop, symbol, pattern, title, rarity);
+        content.addView(artwork, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(330)));
+        StringBuilder traits = new StringBuilder("Model: ").append(model)
+                .append("\\nBackdrop: ").append(backdrop)
+                .append("\\nSymbol: ").append(symbol)
+                .append("\\nPattern: ").append(pattern);
+        JSONArray attributes = metadata.optJSONArray("attributes");
+        if (attributes == null) attributes = nft.optJSONArray("collectionAttributes");
+        if (attributes != null) {
+            for (int i = 0; i < attributes.length(); i++) {
+                JSONObject attribute = attributes.optJSONObject(i);
+                if (attribute != null) traits.append("\\n")
+                        .append(attribute.optString("trait_type", "Trait"))
+                        .append(": ").append(attribute.optString("value", "—"));
+            }
+        }
+        TextView details = new TextView(context);
+        details.setText(traits.toString());
+        details.setTextColor(org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack));
+        details.setTextSize(13);
+        details.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(12), AndroidUtilities.dp(20), AndroidUtilities.dp(16));
+        content.addView(details);
+        AlertDialog.Builder builder = new AlertDialog.Builder(context, getResourceProvider());
+        builder.setTitle(title);
+        builder.setView(content);
+        builder.setPositiveButton("Close", null);
+        showDialog(builder.create());
+    }
+
+    /** Original layered collectible artwork; this preview is 2D, not a polygonal 3D mesh. */
+    private static final class NftArtworkView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final String model, backdrop, symbol, pattern, title, rarity;
+        private final RectF card = new RectF();
+        private final int[][] palettes = {
+                { Color.rgb(12, 24, 45), Color.rgb(54, 91, 126), Color.rgb(190, 218, 230) },
+                { Color.rgb(34, 15, 58), Color.rgb(99, 49, 135), Color.rgb(225, 160, 235) },
+                { Color.rgb(20, 17, 35), Color.rgb(76, 51, 108), Color.rgb(204, 174, 245) },
+                { Color.rgb(48, 16, 20), Color.rgb(139, 54, 43), Color.rgb(255, 197, 108) }
+        };
+
+        NftArtworkView(Context context, String model, String backdrop, String symbol, String pattern, String title, String rarity) {
+            super(context);
+            this.model = model; this.backdrop = backdrop; this.symbol = symbol;
+            this.pattern = pattern; this.title = title; this.rarity = rarity;
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            canvas.save();
+            canvas.scale(getWidth() / 320f, getHeight() / 330f);
+            int palette = backdrop.contains("silver") ? 0 : backdrop.contains("orchid") || backdrop.contains("violet") ? 1 :
+                    backdrop.contains("eclipse") || backdrop.contains("solar") ? 3 : 2;
+            int[] colors = palettes[palette];
+            card.set(8, 8, 312, 322);
+            paint.setShader(new LinearGradient(0, 0, 320, 330, colors[0], colors[1], Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(card, 24, 24, paint);
+            paint.setShader(null);
+            Path clip = new Path(); clip.addRoundRect(card, 24, 24, Path.Direction.CW);
+            canvas.save(); canvas.clipPath(clip);
+            paint.setShader(new RadialGradient(160, 145, 150,
+                    new int[] { colors[2] & 0x55ffffff, Color.TRANSPARENT }, null, Shader.TileMode.CLAMP));
+            canvas.drawRect(card, paint); paint.setShader(null);
+            paint.setColor(colors[2] & 0x55ffffff); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.2f);
+            if (pattern.contains("ring") || pattern.contains("orbital")) {
+                for (int radius = 62; radius <= 126; radius += 32) canvas.drawCircle(160, 145, radius, paint);
+            } else {
+                for (int i = -2; i < 8; i++) canvas.drawLine(i * 58, 25, i * 58 + 210, 280, paint);
+                for (int i = 0; i < 5; i++) canvas.drawCircle(36 + i * 61, 58 + (i % 2) * 35, 2.5f, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new RadialGradient(160, 142, 92,
+                    new int[] { colors[2] & 0x66ffffff, Color.TRANSPARENT }, null, Shader.TileMode.CLAMP));
+            canvas.drawCircle(160, 142, 92, paint); paint.setShader(null);
+            drawEmblem(canvas, colors[2]);
+            paint.setColor(Color.WHITE); paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD)); paint.setTextSize(13);
+            canvas.drawText(title.length() > 28 ? title.substring(0, 25) + "…" : title, 160, 270, paint);
+            paint.setTextSize(10); paint.setAlpha(220);
+            canvas.drawText(rarity.toUpperCase(java.util.Locale.ROOT) + "  •  " + model.toUpperCase(java.util.Locale.ROOT), 160, 291, paint);
+            paint.setTextSize(9); paint.setAlpha(180); canvas.drawText("GHOSTGRAM COLLECTIBLE", 160, 306, paint);
+            canvas.restore();
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.5f); paint.setColor(colors[2] & 0x99ffffff);
+            canvas.drawRoundRect(card, 24, 24, paint); paint.setStyle(Paint.Style.FILL);
+            canvas.restore();
+        }
+
+        private void drawEmblem(Canvas canvas, int accent) {
+            paint.setColor(accent); paint.setShadowLayer(18, 0, 6, accent);
+            if (symbol.contains("crown") || model.contains("crown")) {
+                Path p = new Path(); p.moveTo(98, 165); p.lineTo(82, 105); p.lineTo(124, 132);
+                p.lineTo(160, 83); p.lineTo(196, 132); p.lineTo(238, 105); p.lineTo(222, 165); p.close();
+                canvas.drawPath(p, paint); paint.clearShadowLayer();
+                paint.setColor(Color.WHITE); canvas.drawRoundRect(104, 170, 216, 182, 5, 5, paint);
+            } else if (symbol.contains("orchid") || model.contains("orchid")) {
+                for (int i = 0; i < 6; i++) {
+                    canvas.save(); canvas.rotate(i * 60, 160, 145);
+                    canvas.drawOval(139, 76, 181, 151, paint); canvas.restore();
+                }
+                paint.setColor(Color.WHITE); canvas.drawCircle(160, 145, 15, paint); paint.clearShadowLayer();
+            } else if (symbol.contains("eclipse") || model.contains("eclipse")) {
+                canvas.drawCircle(160, 142, 57, paint); paint.clearShadowLayer();
+                paint.setColor(palettes[3][0]); canvas.drawCircle(183, 124, 49, paint);
+                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(4); paint.setColor(Color.WHITE);
+                canvas.drawCircle(160, 142, 68, paint); paint.setStyle(Paint.Style.FILL);
+            } else {
+                canvas.drawCircle(160, 142, 58, paint); paint.clearShadowLayer();
+                paint.setColor(palettes[0][0]); canvas.drawCircle(160, 142, 42, paint);
+                paint.setColor(Color.WHITE); paint.setTextSize(52); paint.setTypeface(Typeface.DEFAULT_BOLD);
+                paint.setTextAlign(Paint.Align.CENTER); canvas.drawText("G", 160, 160, paint);
+            }
+            paint.clearShadowLayer();
+        }
+    }
 
     private void showCraftDialog() {
         Context context = getParentActivity();
