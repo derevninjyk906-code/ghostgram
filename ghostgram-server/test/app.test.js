@@ -113,3 +113,92 @@ test("collectible assignment history is admin-only and validates the ID", async 
   assert.equal(body.number, "+888 8888");
   assert.equal(body.assignments[0].username, "demo");
 });
+
+
+function createNftAdminServer({ mintedCount = 0, maxSupply = 10 } = {}) {
+  const calls = [];
+  let nextToken = mintedCount + 1;
+  const pool = {
+    query: async (sql, params = []) => {
+      calls.push({ scope: "pool", sql, params });
+      if (sql.includes("FROM nft_collections c")) {
+        return { rows: [{ slug: "ghost-silver", title: "Ghost Silver", mintedCount }] };
+      }
+      throw new Error("Unexpected pool query: " + sql);
+    },
+    connect: async () => ({
+      query: async (sql, params = []) => {
+        calls.push({ scope: "client", sql, params });
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("FROM users WHERE username")) return { rows: [{ id: "user-1", username: "demo" }] };
+        if (sql.includes("FROM nft_collections WHERE slug")) {
+          return { rows: [{ id: "collection-1", slug: "ghost-silver", title: "Ghost Silver", maxSupply }] };
+        }
+        if (sql.includes("SELECT COUNT(*)::int AS count")) return { rows: [{ count: mintedCount }] };
+        if (sql.includes("INSERT INTO nft_items")) {
+          return { rows: [{ id: "nft-" + nextToken, tokenNumber: nextToken++, mintedAt: "2026-12-10T00:00:00.000Z" }] };
+        }
+        throw new Error("Unexpected client query: " + sql);
+      },
+      release: () => calls.push({ scope: "client", sql: "RELEASE" })
+    })
+  };
+  const app = createApp({
+    pool,
+    env: {
+      JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+      ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+    }
+  });
+  const server = app.listen(0);
+  return {
+    calls,
+    server,
+    url: new Promise(resolve => server.once("listening", () => resolve("http://127.0.0.1:" + server.address().port)))
+  };
+}
+
+test("admin can mint numbered Ghostgram NFTs for an account", async t => {
+  const fixture = createNftAdminServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/admin/nfts/mint", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-admin-key": "test-admin-key-that-is-at-least-32-chars"
+    },
+    body: JSON.stringify({ username: "demo", collectionSlug: "ghost-silver", quantity: 2 })
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.minted.length, 2);
+  assert.deepEqual(body.minted.map(item => item.tokenNumber), [1, 2]);
+  assert.equal(body.owner, "demo");
+});
+
+test("NFT minting enforces collection supply limits", async t => {
+  const fixture = createNftAdminServer({ mintedCount: 9, maxSupply: 10 });
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/admin/nfts/mint", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-admin-key": "test-admin-key-that-is-at-least-32-chars"
+    },
+    body: JSON.stringify({ username: "demo", collectionSlug: "ghost-silver", quantity: 2 })
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "collection_supply_exceeded", remaining: 1 });
+  assert.equal(fixture.calls.some(call => call.sql.includes("INSERT INTO nft_items")), false);
+});
+
+test("NFT mint endpoint requires administrator authorization", async t => {
+  const fixture = createNftAdminServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/admin/nfts/mint", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "demo", collectionSlug: "ghost-silver", quantity: 1 })
+  });
+  assert.equal(response.status, 403);
+});
