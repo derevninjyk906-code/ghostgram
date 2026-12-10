@@ -190,7 +190,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
             final String result = message;
             final boolean completed = success;
             AndroidUtilities.runOnUIThread(() -> {
-                showError(completed ? "Crafting complete" : "Crafting unavailable: " + result);
+                showError(result);
                 if (completed) refresh();
             });
         });
