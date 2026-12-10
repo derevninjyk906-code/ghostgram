@@ -26,6 +26,9 @@ import java.util.concurrent.Executors;
 
 /** Server-side Ghostgram admin tools. The admin key is never persisted by this screen. */
 public class GhostgramAdminActivity extends UniversalFragment {
+    private final ArrayList<JSONObject> nftCollections = new ArrayList<>();
+    private boolean nftCatalogLoading;
+
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "GhostgramAdmin");
         thread.setDaemon(true);
@@ -40,7 +43,8 @@ public class GhostgramAdminActivity extends UniversalFragment {
         items.add(UItem.asHeader("Administration"));
         items.add(UItem.asButton(1, "Grant Ghostgram Stars"));
         items.add(UItem.asButton(2, "Grant collectible gift"));
-        items.add(UItem.asButton(3, "Mint Ghostgram NFT"));
+        items.add(UItem.asButton(3, "Mint NFT from any collection"));
+        items.add(UItem.asButton(10, nftCatalogLoading ? "Loading NFT collections…" : "Grant ALL NFT collections"));
         items.add(UItem.asButton(4, "Assign +888 collectible ID"));
         items.add(UItem.asButton(8, "Grant Ghostgram Premium"));
         items.add(UItem.asButton(9, "Revoke Ghostgram Premium"));
@@ -57,7 +61,8 @@ public class GhostgramAdminActivity extends UniversalFragment {
     protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) showGrantStars();
         else if (item.id == 2) showGrantGift();
-        else if (item.id == 3) showMintNft();
+        else if (item.id == 3) loadNftCollections(false);
+        else if (item.id == 10) loadNftCollections(true);
         else if (item.id == 4) showAssignId();
         else if (item.id == 5) loadCatalogs();
         else if (item.id == 8) showGrantPremium();
@@ -118,25 +123,114 @@ public class GhostgramAdminActivity extends UniversalFragment {
         });
     }
 
-    private void showMintNft() {
+    private void loadNftCollections(boolean grantAll) {
+        if (nftCatalogLoading) return;
+        String base = baseUrl();
+        if (base.isEmpty()) {
+            showMessage("Server not configured", "Set the API address in Settings → Ghostgram Server.");
+            return;
+        }
+        if (!nftCollections.isEmpty()) {
+            if (grantAll) showGrantAllNfts(); else showNftCollectionPicker();
+            return;
+        }
+        nftCatalogLoading = true;
+        if (listView != null) listView.adapter.update(true);
+        NETWORK.execute(() -> {
+            String error = null;
+            ArrayList<JSONObject> rows = new ArrayList<>();
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(base + "/v1/nfts/collections").openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                JSONObject response = readResponse(connection, connection.getResponseCode());
+                org.json.JSONArray array = response.optJSONArray("collections");
+                if (array != null) for (int i = 0; i < array.length(); i++) {
+                    JSONObject row = array.optJSONObject(i);
+                    if (row != null) rows.add(row);
+                }
+                if (rows.isEmpty()) error = "The server returned no NFT collections.";
+            } catch (Exception e) {
+                error = "Could not load NFT collections. Check the API connection.";
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            final String failure = error;
+            final boolean issueAll = grantAll;
+            AndroidUtilities.runOnUIThread(() -> {
+                nftCatalogLoading = false;
+                if (failure == null) { nftCollections.clear(); nftCollections.addAll(rows); }
+                if (listView != null) listView.adapter.update(true);
+                if (failure != null) showMessage("NFT catalog unavailable", failure);
+                else if (issueAll) showGrantAllNfts(); else showNftCollectionPicker();
+            });
+        });
+    }
+
+    private void showNftCollectionPicker() {
         Context context = getParentActivity();
-        if (context == null) return;
+        if (context == null || nftCollections.isEmpty()) return;
+        CharSequence[] names = new CharSequence[nftCollections.size()];
+        for (int i = 0; i < nftCollections.size(); i++) {
+            JSONObject collection = nftCollections.get(i);
+            names[i] = collection.optString("title", collection.optString("slug", "NFT"))
+                    + " · " + collection.optString("rarity", "")
+                    + " · осталось: " + collection.optString("remainingSupply", "∞");
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(context, getResourceProvider());
+        builder.setTitle("Choose NFT collection");
+        builder.setItems(names, (dialog, which) -> {
+            if (which >= 0 && which < nftCollections.size()) showMintNftForm(nftCollections.get(which));
+        });
+        builder.setNegativeButton("Close", null);
+        showDialog(builder.create());
+    }
+
+    private void showMintNftForm(JSONObject collection) {
+        Context context = getParentActivity();
+        if (context == null || collection == null) return;
+        String slug = collection.optString("slug", "");
+        String title = collection.optString("title", slug);
         LinearLayout form = form(context);
         EditText username = field(context, form, "Username", 1);
-        EditText slug = field(context, form, "NFT collection slug", 1);
         EditText quantity = field(context, form, "Quantity (1–20)", 2);
-        showAdminDialog("Mint Ghostgram NFT", form, adminKey -> {
+        showAdminDialog("Mint " + title, form, adminKey -> {
             JSONObject body = new JSONObject();
             try {
                 body.put("username", username.getText().toString().trim());
-                body.put("collectionSlug", slug.getText().toString().trim());
+                body.put("collectionSlug", slug);
                 String value = quantity.getText().toString().trim();
                 body.put("quantity", value.isEmpty() ? 1 : Integer.parseInt(value));
-            } catch (Exception e) { showMessage("Invalid quantity", "Enter a whole number from 1 to 20."); return; }
+            } catch (Exception e) {
+                showMessage("Invalid quantity", "Enter a whole number from 1 to 20.");
+                return;
+            }
             adminRequest("/v1/admin/nfts/mint", body, adminKey);
         });
     }
 
+    private void showGrantAllNfts() {
+        Context context = getParentActivity();
+        if (context == null || nftCollections.isEmpty()) return;
+        LinearLayout form = form(context);
+        EditText username = field(context, form, "Username", 1);
+        EditText quantity = field(context, form, "Copies of EACH collection (1–20)", 2);
+        showAdminDialog("Grant ALL NFT collections (" + nftCollections.size() + ")", form, adminKey -> {
+            JSONObject body = new JSONObject();
+            try {
+                body.put("username", username.getText().toString().trim());
+                String value = quantity.getText().toString().trim();
+                body.put("quantityPerCollection", value.isEmpty() ? 1 : Integer.parseInt(value));
+                body.put("expectedCollectionCount", nftCollections.size());
+            } catch (Exception e) {
+                showMessage("Invalid quantity", "Enter a whole number from 1 to 20.");
+                return;
+            }
+            adminRequest("/v1/admin/nfts/mint-all", body, adminKey);
+        });
+    }
 
     private void showGrantPremium() {
         Context context = getParentActivity();
