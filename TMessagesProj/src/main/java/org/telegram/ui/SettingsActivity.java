@@ -869,6 +869,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(30, 0xFF6E7B86, 0xFF55606A, R.drawable.github_logo, "OwpenGram"));
         items.add(SettingCell.Factory.of(31, 0xFF8A6CFF, 0xFF5A7BEF, R.drawable.settings_gift, "Ghostgram Gifts"));
         items.add(SettingCell.Factory.of(32, 0xFF38A88A, 0xFF247D68, R.drawable.settings_gift, "Ghostgram Server"));
+        items.add(SettingCell.Factory.of(33, 0xFF4779D8, 0xFF3159A8, R.drawable.settings_account, "Ghostgram Account"));
 
         if (SharedSettings.experimentalSettingsAllowed.get()) {
             items.add(UItem.asShadow(null));
@@ -1009,6 +1010,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 32:
                 presentSettingFragment(new GhostgramServerActivity());
+                break;
+            case 33:
+                presentSettingFragment(new GhostgramAccountActivity());
                 break;
 
             case 20:
