@@ -1,6 +1,7 @@
 package org.telegram.ui;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -146,10 +147,10 @@ public class GhostgramCallActivity extends UniversalFragment {
     }
 
     private boolean hasMicrophonePermission() {
-        Context context = getParentActivity();
-        if (context == null) return false;
-        if (Build.VERSION.SDK_INT < 23 || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true;
-        context.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_AUDIO);
+        Activity activity = getParentActivity();
+        if (activity == null) return false;
+        if (Build.VERSION.SDK_INT < 23 || activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true;
+        activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_AUDIO);
         showMessage("Microphone permission", "Allow microphone access, then tap the call action again.");
         return false;
     }
