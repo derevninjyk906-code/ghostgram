@@ -3,10 +3,34 @@ name: Android build
 on:
   pull_request:
     branches: [main]
+    paths:
+      - "TMessagesProj/**"
+      - "TMessagesProj_AppStandalone/**"
+      - "buildSrc/**"
+      - "gradle/**"
+      - "scripts/**"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - ".github/workflows/android-build.yml"
   push:
     branches:
       - main
       - "test/**"
+    paths:
+      - "TMessagesProj/**"
+      - "TMessagesProj_AppStandalone/**"
+      - "buildSrc/**"
+      - "gradle/**"
+      - "scripts/**"
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - ".github/workflows/android-build.yml"
   workflow_dispatch:
 
 permissions:
