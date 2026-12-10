@@ -42,6 +42,8 @@ public class GhostgramAdminActivity extends UniversalFragment {
         items.add(UItem.asButton(2, "Grant collectible gift"));
         items.add(UItem.asButton(3, "Mint Ghostgram NFT"));
         items.add(UItem.asButton(4, "Assign +888 collectible ID"));
+        items.add(UItem.asButton(8, "Grant Ghostgram Premium"));
+        items.add(UItem.asButton(9, "Revoke Ghostgram Premium"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Catalogs"));
         items.add(UItem.asButton(5, "View available gifts and NFT collections"));
@@ -58,6 +60,8 @@ public class GhostgramAdminActivity extends UniversalFragment {
         else if (item.id == 3) showMintNft();
         else if (item.id == 4) showAssignId();
         else if (item.id == 5) loadCatalogs();
+        else if (item.id == 8) showGrantPremium();
+        else if (item.id == 9) showRevokePremium();
     }
 
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
@@ -130,6 +134,44 @@ public class GhostgramAdminActivity extends UniversalFragment {
                 body.put("quantity", value.isEmpty() ? 1 : Integer.parseInt(value));
             } catch (Exception e) { showMessage("Invalid quantity", "Enter a whole number from 1 to 20."); return; }
             adminRequest("/v1/admin/nfts/mint", body, adminKey);
+        });
+    }
+
+
+    private void showGrantPremium() {
+        Context context = getParentActivity();
+        if (context == null) return;
+        LinearLayout form = form(context);
+        EditText username = field(context, form, "Username", 1);
+        EditText days = field(context, form, "Duration in days (1–3650)", 2);
+        showAdminDialog("Grant Ghostgram Premium", form, adminKey -> {
+            JSONObject body = new JSONObject();
+            try {
+                body.put("username", username.getText().toString().trim());
+                String value = days.getText().toString().trim();
+                body.put("days", value.isEmpty() ? 30 : Integer.parseInt(value));
+            } catch (Exception e) {
+                showMessage("Invalid duration", "Enter a whole number from 1 to 3650 days.");
+                return;
+            }
+            adminRequest("/v1/admin/premium/grant", body, adminKey);
+        });
+    }
+
+    private void showRevokePremium() {
+        Context context = getParentActivity();
+        if (context == null) return;
+        LinearLayout form = form(context);
+        EditText username = field(context, form, "Username", 1);
+        showAdminDialog("Revoke Ghostgram Premium", form, adminKey -> {
+            JSONObject body = new JSONObject();
+            try {
+                body.put("username", username.getText().toString().trim());
+            } catch (Exception e) {
+                showMessage("Invalid username", "Enter a valid Ghostgram username.");
+                return;
+            }
+            adminRequest("/v1/admin/premium/revoke", body, adminKey);
         });
     }
 
