@@ -162,6 +162,140 @@ export function createApp({ pool, env = process.env }) {
 
   app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
 
+  const messageLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
+  const conversationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  // Direct one-to-one chats. Membership is checked on every read and write.
+  app.get("/v1/chats", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query(
+        `SELECT c.id, other.username AS "username", other.ghostgram_id AS "ghostgramId",
+                latest.body AS "lastMessage", latest.created_at AS "lastMessageAt",
+                COALESCE(unread.count, 0)::int AS "unreadCount"
+         FROM conversations c
+         JOIN users other ON other.id = CASE WHEN c.user_low = $1 THEN c.user_high ELSE c.user_low END
+         LEFT JOIN LATERAL (
+           SELECT m.body, m.created_at FROM messages m
+           WHERE m.conversation_id = c.id
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+         ) latest ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*) AS count FROM messages m
+           WHERE m.conversation_id = c.id AND m.sender_user_id <> $1 AND m.read_at IS NULL
+         ) unread ON TRUE
+         WHERE c.user_low = $1 OR c.user_high = $1
+         ORDER BY COALESCE(latest.created_at, c.created_at) DESC, c.id DESC
+         LIMIT 100`,
+        [req.user.id]
+      );
+      res.json({ chats: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/chats", requireAuth, messageLimiter, async (req, res, next) => {
+    const recipientKey = String(req.body?.username ?? req.body?.recipient ?? "").trim().toLowerCase();
+    if (!/^(?:[a-z0-9_]{3,32}|\\+[0-9]{1,3} [0-9 ]{4,20})$/.test(recipientKey)) {
+      return res.status(400).json({ error: "invalid_recipient" });
+    }
+    try {
+      const recipientResult = await pool.query(
+        "SELECT id, username, ghostgram_id FROM users WHERE lower(username) = $1 OR lower(ghostgram_id) = $1 LIMIT 1",
+        [recipientKey]
+      );
+      const recipient = recipientResult.rows[0];
+      if (!recipient) return res.status(404).json({ error: "recipient_not_found" });
+      if (recipient.id === req.user.id) return res.status(400).json({ error: "cannot_chat_with_self" });
+
+      const [low, high] = [req.user.id, recipient.id].sort();
+      const result = await pool.query(
+        `INSERT INTO conversations (user_low, user_high) VALUES ($1, $2)
+         ON CONFLICT (user_low, user_high) DO UPDATE SET user_low = EXCLUDED.user_low
+         RETURNING id`,
+        [low, high]
+      );
+      res.status(200).json({
+        chat: { id: result.rows[0].id, username: recipient.username, ghostgramId: recipient.ghostgram_id }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/v1/chats/:chatId/messages", requireAuth, async (req, res, next) => {
+    if (!conversationIdPattern.test(req.params.chatId)) {
+      return res.status(400).json({ error: "invalid_chat_id" });
+    }
+    try {
+      const membership = await pool.query(
+        "SELECT id FROM conversations WHERE id = $1 AND (user_low = $2 OR user_high = $2)",
+        [req.params.chatId, req.user.id]
+      );
+      if (!membership.rows[0]) return res.status(404).json({ error: "chat_not_found" });
+
+      await pool.query(
+        "UPDATE messages SET read_at = NOW() WHERE conversation_id = $1 AND sender_user_id <> $2 AND read_at IS NULL",
+        [req.params.chatId, req.user.id]
+      );
+      const result = await pool.query(
+        `SELECT id, sender_user_id AS "senderUserId", body, created_at AS "createdAt"
+         FROM (
+           SELECT id, sender_user_id, body, created_at
+           FROM messages WHERE conversation_id = $1
+           ORDER BY created_at DESC, id DESC LIMIT 50
+         ) recent
+         ORDER BY created_at ASC, id ASC`,
+        [req.params.chatId]
+      );
+      res.json({ messages: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/chats/:chatId/messages", requireAuth, messageLimiter, async (req, res, next) => {
+    if (!conversationIdPattern.test(req.params.chatId)) {
+      return res.status(400).json({ error: "invalid_chat_id" });
+    }
+    const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+    if (!body || body.length > 4000) {
+      return res.status(400).json({ error: "invalid_message", message: "Message must contain 1–4000 characters." });
+    }
+
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const membership = await client.query(
+        "SELECT id FROM conversations WHERE id = $1 AND (user_low = $2 OR user_high = $2) FOR UPDATE",
+        [req.params.chatId, req.user.id]
+      );
+      if (!membership.rows[0]) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "chat_not_found" });
+      }
+      const inserted = await client.query(
+        `INSERT INTO messages (conversation_id, sender_user_id, body)
+         VALUES ($1, $2, $3)
+         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt"`,
+        [req.params.chatId, req.user.id, body]
+      );
+      await client.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [req.params.chatId]);
+      await client.query("COMMIT");
+      res.status(201).json({ message: inserted.rows[0] });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      next(error);
+    } finally {
+      client?.release();
+    }
+  });
+
+
+
   // Ghostgram Stars are an internal app currency, not Telegram Stars or cash.
   app.get("/v1/me/stars", requireAuth, async (req, res, next) => {
     try {
