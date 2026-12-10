@@ -765,7 +765,7 @@ export function createApp({ pool, env = process.env }) {
          WHERE id = $1 AND status IN ('ringing', 'accepted')
            AND (($3 = 'offer' AND caller_user_id = $2)
              OR ($3 = 'answer' AND callee_user_id = $2)
-             OR $3 = 'ice')`,
+             OR ($3 = 'ice' AND (caller_user_id = $2 OR callee_user_id = $2)))`,
         [req.params.callId, req.user.id, kind]
       );
       if (!call.rows[0]) return res.status(404).json({ error: "active_call_not_found" });
