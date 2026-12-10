@@ -5,6 +5,7 @@ This is the first independent backend slice for Ghostgram. It is separate from T
 ## Current scope
 
 - Account registration with username and password.
+- Authenticated one-to-one chats with message history, inbox ordering and read receipts.
 - Login by username **or Ghostgram virtual ID** plus password.
 - Automatically assigned internal virtual IDs in either the `+1 1234 5678` or `+44 1234 5678` display format.
 - Admin-only assignment of collectible IDs such as `+888 8888`, with atomic conflict protection.
@@ -34,6 +35,10 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 - `POST /v1/auth/register` — `{ "username": "demo", "password": "a-long-password" }`
 - `POST /v1/auth/login` — `{ "login": "demo" | "+1 1234 5678" | "+44 1234 5678" | "+888 8888", "password": "..." }`
 - `GET /v1/me` — requires `Authorization: Bearer <token>`
+- `GET /v1/chats` — authenticated inbox with last message and unread count.
+- `POST /v1/chats` — open or create a direct chat by username or Ghostgram ID; body: `{ "username": "friend" }`.
+- `GET /v1/chats/:chatId/messages` — latest 50 messages; marks received messages as read.
+- `POST /v1/chats/:chatId/messages` — send a message; body: `{ "body": "Hello" }`; 1–4,000 characters.
 - `GET /v1/gifts/catalog`
 - `GET /v1/me/gifts` — requires a bearer token
 - `GET /v1/nfts/collections` — lists NFT collections and minted supply
@@ -55,6 +60,12 @@ docker compose exec -T db psql -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 < db
 ```
 
 The migration is safe to re-run. Back up the database before applying migrations to a real installation.
+
+For an existing database, also apply the direct-messaging migration:
+
+```sh
+docker compose exec -T db psql -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 < db/migrations/003_ghostgram_messaging.sql
+```
 
 ## Important
 
