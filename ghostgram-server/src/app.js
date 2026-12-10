@@ -202,8 +202,9 @@ export function createApp({ pool, env = process.env }) {
       return res.status(400).json({ error: "invalid_recipient" });
     }
 
-    const client = await pool.connect();
+    let client;
     try {
+      client = await pool.connect();
       await client.query("BEGIN");
       const giftResult = await client.query(
         `SELECT ug.id, ug.owner_user_id, ug.serial_number, g.code, g.title
@@ -239,7 +240,7 @@ export function createApp({ pool, env = process.env }) {
       await client.query("ROLLBACK");
       next(error);
     } finally {
-      client.release();
+      client?.release();
     }
   });
 
