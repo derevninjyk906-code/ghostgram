@@ -574,7 +574,7 @@ export function createApp({ pool, env = process.env }) {
   app.post("/v1/admin/gifts/grant", adminLimiter, requireAdmin, async (req, res, next) => {
     const username = String(req.body?.username ?? "").trim().toLowerCase();
     const giftCode = String(req.body?.giftCode ?? "").trim();
-    const quantity = Number(req.body?.quantity ?? 1);
+    const quantity = req.body?.quantity ?? 1;
     if (!/^[a-z0-9_]{3,32}$/.test(username) ||
         !/^[a-z0-9-]{2,48}$/.test(giftCode) ||
         !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
