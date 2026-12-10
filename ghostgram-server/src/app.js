@@ -162,6 +162,67 @@ export function createApp({ pool, env = process.env }) {
 
   app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
 
+  // Ghostgram Stars are an internal app currency, not Telegram Stars or cash.
+  app.get("/v1/me/stars", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query(
+        `INSERT INTO star_wallets (user_id) VALUES ($1)
+         ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+         RETURNING balance, updated_at AS "updatedAt"`,
+        [req.user.id]
+      );
+      res.json({ currency: "GHOSTGRAM_STARS", balance: Number(result.rows[0].balance), updatedAt: result.rows[0].updatedAt });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Credits are deliberately admin-only for now. Never accept client-supplied
+  // balance changes: a future shop must debit and ledger in one DB transaction.
+  app.post("/v1/admin/stars/grant", adminLimiter, requireAdmin, async (req, res, next) => {
+    const username = String(req.body?.username ?? "").trim().toLowerCase();
+    const amount = Number(req.body?.amount);
+    const description = String(req.body?.description ?? "Admin grant").trim().slice(0, 160);
+    if (!/^[a-z0-9_]{3,32}$/.test(username) || !Number.isSafeInteger(amount) || amount < 1 || amount > 1000000) {
+      return res.status(400).json({ error: "invalid_star_grant" });
+    }
+
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const userResult = await client.query("SELECT id, username FROM users WHERE username = $1 FOR UPDATE", [username]);
+      const user = userResult.rows[0];
+      if (!user) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "user_not_found" });
+      }
+      const walletResult = await client.query(
+        `INSERT INTO star_wallets (user_id, balance) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE
+           SET balance = star_wallets.balance + EXCLUDED.balance, updated_at = NOW()
+         RETURNING balance`,
+        [user.id, amount]
+      );
+      const balance = Number(walletResult.rows[0].balance);
+      await client.query(
+        `INSERT INTO star_transactions (user_id, amount, balance_after, transaction_type, description)
+         VALUES ($1, $2, $3, 'admin_grant', $4)`,
+        [user.id, amount, balance, description]
+      );
+      await client.query("COMMIT");
+      res.status(201).json({ granted: amount, currency: "GHOSTGRAM_STARS", username: user.username, balance });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      next(error);
+    } finally {
+      client?.release();
+    }
+  });
+
+
   // Ghostgram NFTs are app-owned digital collectibles. They are not blockchain tokens.
   app.get("/v1/nfts/collections", async (_req, res, next) => {
     try {
