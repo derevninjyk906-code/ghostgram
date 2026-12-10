@@ -508,6 +508,95 @@ export function createApp({ pool, env = process.env }) {
     }
   });
 
+
+  // Deterministic gift crafting: three owned gifts of one rarity become one
+  // randomly selected gift of the next rarity. Legendary gifts cannot be upgraded.
+  const craftLimiter = rateLimit({ windowMs: 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
+  app.post("/v1/me/gifts/craft", requireAuth, craftLimiter, async (req, res, next) => {
+    const inputRarity = String(req.body?.rarity ?? "").trim().toLowerCase();
+    const nextRarity = { common: "rare", rare: "epic", epic: "legendary" }[inputRarity];
+    if (!nextRarity) {
+      return res.status(400).json({ error: "invalid_craft_rarity", allowed: ["common", "rare", "epic"] });
+    }
+
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const materials = await client.query(
+        `SELECT ug.id, ug.gift_id
+         FROM user_gifts ug
+         JOIN gifts g ON g.id = ug.gift_id
+         WHERE ug.owner_user_id = $1 AND g.rarity = $2
+         ORDER BY ug.acquired_at ASC, ug.id ASC
+         LIMIT 3
+         FOR UPDATE OF ug`,
+        [req.user.id, inputRarity]
+      );
+      if (materials.rows.length < 3) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: "insufficient_gifts",
+          required: 3,
+          available: materials.rows.length,
+          rarity: inputRarity
+        });
+      }
+
+      const outputResult = await client.query(
+        "SELECT id, code, title, rarity, image_key AS \"imageKey\" FROM gifts WHERE rarity = $1 ORDER BY random() LIMIT 1",
+        [nextRarity]
+      );
+      const outputGift = outputResult.rows[0];
+      if (!outputGift) {
+        await client.query("ROLLBACK");
+        return res.status(503).json({ error: "craft_recipe_unavailable" });
+      }
+
+      const consumedIds = materials.rows.map(row => row.id);
+      const deleted = await client.query(
+        "DELETE FROM user_gifts WHERE owner_user_id = $1 AND id = ANY($2::uuid[]) RETURNING id",
+        [req.user.id, consumedIds]
+      );
+      if (deleted.rows.length !== 3) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "craft_materials_changed" });
+      }
+
+      const serial = await client.query("SELECT nextval('ghostgram_gift_serial_seq') AS next");
+      const created = await client.query(
+        "INSERT INTO user_gifts (owner_user_id, gift_id, serial_number, source) VALUES ($1, $2, $3, 'craft') RETURNING id, serial_number AS \"serialNumber\"",
+        [req.user.id, outputGift.id, serial.rows[0].next]
+      );
+      await client.query(
+        `INSERT INTO gift_crafts (user_id, input_rarity, consumed_instance_ids, output_gift_id, output_serial_number)
+         VALUES ($1, $2, $3::uuid[], $4, $5)`,
+        [req.user.id, inputRarity, consumedIds, outputGift.id, created.rows[0].serialNumber]
+      );
+      await client.query("COMMIT");
+      res.status(201).json({
+        consumed: 3,
+        fromRarity: inputRarity,
+        toRarity: nextRarity,
+        crafted: {
+          id: created.rows[0].id,
+          code: outputGift.code,
+          title: outputGift.title,
+          rarity: outputGift.rarity,
+          imageKey: outputGift.imageKey,
+          serialNumber: created.rows[0].serialNumber
+        }
+      });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      next(error);
+    } finally {
+      client?.release();
+    }
+  });
+
   app.post("/v1/me/gifts/:instanceId/transfer", requireAuth, async (req, res, next) => {
     const targetUsername = String(req.body?.username ?? "").trim().toLowerCase();
     if (!/^[a-z0-9_]{3,32}$/.test(targetUsername)) {
