@@ -223,6 +223,9 @@ function createStarsTestServer() {
         calls.push({ scope: "client", sql, params });
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
         if (sql.includes("FROM users WHERE username")) return { rows: [user] };
+        if (sql.includes("SELECT id FROM gifts")) return { rows: [{ id: "gift-1" }] };
+        if (sql.includes("nextval('ghostgram_gift_serial_seq')")) return { rows: [{ next: 100 + calls.filter(call => call.sql.includes("nextval('ghostgram_gift_serial_seq')")).length }] };
+        if (sql.includes("INSERT INTO user_gifts")) return { rows: [{ id: "gift-instance", serial_number: params[2] }] };
         if (sql.includes("INSERT INTO star_wallets")) {
           balance += Number(params[1]);
           return { rows: [{ balance: String(balance) }] };
@@ -307,5 +310,42 @@ test("Stars grant rejects invalid amounts without opening a transaction", async 
     body: JSON.stringify({ username: "demo", amount: -1 })
   });
   assert.equal(response.status, 400);
+  assert.equal(fixture.calls.some(call => call.sql === "BEGIN"), false);
+});
+
+
+test("gift grants are atomic and create every requested inventory entry", async t => {
+  const fixture = createStarsTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/admin/gifts/grant", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-admin-key": "test-admin-key-that-is-at-least-32-chars"
+    },
+    body: JSON.stringify({ username: "demo", giftCode: "silver-comet", quantity: 2 })
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.granted.length, 2);
+  const sql = fixture.calls.filter(call => call.scope === "client").map(call => call.sql);
+  assert.equal(sql.filter(value => value.includes("INSERT INTO user_gifts")).length, 2);
+  assert.ok(sql.indexOf("BEGIN") < sql.findIndex(value => value.includes("INSERT INTO user_gifts")));
+  assert.ok(sql.indexOf("COMMIT") > sql.findIndex(value => value.includes("INSERT INTO user_gifts")));
+});
+
+test("gift transfer rejects malformed instance IDs before opening a transaction", async t => {
+  const fixture = createStarsTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/me/gifts/not-a-uuid/transfer", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + fixture.token
+    },
+    body: JSON.stringify({ username: "friend" })
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_gift_id" });
   assert.equal(fixture.calls.some(call => call.sql === "BEGIN"), false);
 });
