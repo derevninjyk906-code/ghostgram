@@ -237,7 +237,9 @@ export function createApp({ pool, env = process.env }) {
       await client.query("COMMIT");
       res.json({ transferred: true, gift: { id: gift.id, code: gift.code, title: gift.title, serialNumber: gift.serial_number }, recipient: recipient.username });
     } catch (error) {
-      await client.query("ROLLBACK");
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
       next(error);
     } finally {
       client?.release();
