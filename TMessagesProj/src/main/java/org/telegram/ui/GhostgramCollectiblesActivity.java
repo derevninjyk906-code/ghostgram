@@ -43,6 +43,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asButton(1, loading ? "Refreshing…" : "Refresh inventory"));
+        items.add(UItem.asButton(5, "Craft 3 gifts into 1 higher rarity"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Gift inventory"));
         if (gifts.isEmpty()) items.add(UItem.asButton(2, loading ? "Loading gifts…" : "No collectible gifts"));
@@ -57,6 +58,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
 
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) refresh();
+        else if (item.id == 5) showCraftDialog();
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
 
@@ -109,6 +111,87 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
                 }
                 if (listView != null) listView.adapter.update(true);
                 if (failure != null) showError(failure);
+            });
+        });
+    }
+
+
+    private void showCraftDialog() {
+        Context context = getParentActivity();
+        if (context == null) return;
+        AlertDialog.Builder builder = new AlertDialog.Builder(context, getResourceProvider());
+        builder.setTitle("Gift crafting");
+        builder.setMessage("Combine 3 gifts of the same rarity to receive 1 gift of the next rarity. The 3 selected gifts are consumed. Legendary gifts cannot be upgraded.");
+        builder.setItems(new CharSequence[] {
+                "3 Common → 1 Rare",
+                "3 Rare → 1 Epic",
+                "3 Epic → 1 Legendary"
+        }, (dialog, which) -> {
+            String rarity = which == 0 ? "common" : which == 1 ? "rare" : "epic";
+            craft(rarity);
+        });
+        builder.setNegativeButton("Cancel", null);
+        showDialog(builder.create());
+    }
+
+    private void craft(String rarity) {
+        String base = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
+                .getString("base_url", "").trim();
+        String token = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_account", Context.MODE_PRIVATE)
+                .getString("access_token", "");
+        if (base.isEmpty() || token.isEmpty()) {
+            showError("Configure the Ghostgram server and sign in first.");
+            return;
+        }
+        NETWORK.execute(() -> {
+            String message;
+            boolean success = false;
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(base + "/v1/me/gifts/craft").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+                JSONObject body = new JSONObject();
+                body.put("rarity", rarity);
+                try (java.io.OutputStream output = connection.getOutputStream()) {
+                    output.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int status = connection.getResponseCode();
+                InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder responseBody = new StringBuilder();
+                if (stream != null) {
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) responseBody.append(line);
+                    }
+                }
+                JSONObject response = responseBody.length() == 0 ? new JSONObject() : new JSONObject(responseBody.toString());
+                success = status >= 200 && status < 300;
+                if (success) {
+                    JSONObject gift = response.optJSONObject("crafted");
+                    message = "Created: " + (gift == null ? "new collectible" : gift.optString("title", "new collectible"))
+                            + "\\nRarity: " + response.optString("toRarity", "upgraded")
+                            + "\\nSerial: #" + (gift == null ? "—" : gift.optString("serialNumber", "—"));
+                } else if ("insufficient_gifts".equals(response.optString("error"))) {
+                    message = "You need 3 gifts of this rarity. Available: " + response.optInt("available", 0) + ".";
+                } else {
+                    message = "Crafting failed: " + response.optString("error", "server_error");
+                }
+            } catch (Exception e) {
+                message = "Could not connect to Ghostgram. Check the API address.";
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            final String result = message;
+            final boolean completed = success;
+            AndroidUtilities.runOnUIThread(() -> {
+                showError(completed ? "Crafting complete" : "Crafting unavailable: " + result);
+                if (completed) refresh();
             });
         });
     }
