@@ -10,9 +10,10 @@ This is the first independent backend slice for Ghostgram. It is separate from T
 - Admin-only assignment of collectible IDs such as `+888 8888`, with atomic conflict protection.
 - Append-only assignment history with an admin-only lookup endpoint.
 - Original Ghostgram gift catalog and per-user gift inventory.
-- Admin-only gift grants for development/testing.
+- NFT-style digital collectibles with limited collection supplies, unique serial numbers, personal inventory and owner-to-owner transfers.
+- Admin-only NFT minting and gift grants for development/testing.
 
-Ghostgram IDs are identifiers inside this app only. They are **not telephone numbers** and cannot receive calls or SMS. The `+888` namespace is reserved for collectible IDs assigned by an authorized administrator. The `+1` and `+44` prefixes are visual namespaces and do not route to telephone networks.
+Ghostgram NFTs are app-native digital collectibles with unique collection serial numbers and an ownership/transfer history. They are **not blockchain assets**, are not minted on a public chain, and have no cash value or external wallet support. The current API supports admin minting and in-app transfers only.\n\nGhostgram IDs are identifiers inside this app only. They are **not telephone numbers** and cannot receive calls or SMS. The `+888` namespace is reserved for collectible IDs assigned by an authorized administrator. The `+1` and `+44` prefixes are visual namespaces and do not route to telephone networks.
 
 ## Run locally
 
@@ -33,6 +34,10 @@ The API listens on port 8080 by default. Check `GET /health`.
 - `GET /v1/me` — requires `Authorization: Bearer <token>`
 - `GET /v1/gifts/catalog`
 - `GET /v1/me/gifts` — requires a bearer token
+- `GET /v1/nfts/collections` — lists NFT collections and minted supply
+- `GET /v1/me/nfts` — lists NFTs owned by the signed-in account; requires a bearer token
+- `POST /v1/me/nfts/:nftId/transfer` — transfers an owned NFT to another username; requires a bearer token; body: `{ "username": "friend" }`
+- `POST /v1/admin/nfts/mint` — requires `X-Admin-Key`; body: `{ "username": "demo", "collectionSlug": "ghost-silver", "quantity": 1 }`
 - `GET /v1/me/collectible-ids` — lists collectible IDs owned by the signed-in account
 - `POST /v1/me/gifts/:instanceId/transfer` — transfers an owned gift to another username; requires a bearer token; body: `{ "username": "friend" }`
 - `POST /v1/admin/collectible-ids/assign` — requires `X-Admin-Key`; body: `{ "username": "demo", "number": "+888 8888" }`.
