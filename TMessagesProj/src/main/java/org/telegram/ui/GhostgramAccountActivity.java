@@ -65,6 +65,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
                 items.add(UItem.asButton(6, "Ghostgram ID · " + ghostgramId));
             }
             items.add(UItem.asButton(4, "Refresh account and Stars balance"));
+            items.add(UItem.asButton(9, "Open Ghostgram Chats"));
             items.add(UItem.asButton(5, "Sign out on this device"));
         } else {
             items.add(UItem.asButton(2, "Create Ghostgram account"));
@@ -73,7 +74,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Important"));
         items.add(UItem.asButton(7, "This account is separate from Telegram authorization"));
-        items.add(UItem.asButton(8, "Messaging is not connected yet; chats will come after the server transport"));
+        items.add(UItem.asButton(8, "Sign in to use Ghostgram Chats"));
     }
 
     @Override
@@ -84,6 +85,8 @@ public class GhostgramAccountActivity extends UniversalFragment {
             showCredentialsDialog(false);
         } else if (item.id == 4 || item.id == 1) {
             refreshAccount();
+        } else if (item.id == 9) {
+            presentFragment(new GhostgramChatsActivity());
         } else if (item.id == 5) {
             preferences().edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID).apply();
             showMessage("Signed out", "The Ghostgram session was removed from this device. Open this page again to sign in.");
@@ -197,7 +200,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
                     success = true;
                     message = "Signed in as @" + user.optString("username", login)
                             + "\nGhostgram ID: " + user.optString("ghostgramId", "not assigned")
-                            + "\nThe account is ready. Messaging is a separate next step.";
+                            + "\nThe account is ready. Open Ghostgram Chats to start a conversation.";
                 } else {
                     message = authError(status, response);
                 }
