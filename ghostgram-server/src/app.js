@@ -633,6 +633,8 @@ export function createApp({ pool, env = process.env }) {
 
   const callIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const callLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
+  const callSignalLimiter = rateLimit({ windowMs: 60 * 1000, limit: 180, standardHeaders: "draft-7", legacyHeaders: false });
+  const callPollLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false });
   const expireRingingCalls = () => pool.query("UPDATE calls SET status = 'missed', ended_at = NOW() WHERE status = 'ringing' AND created_at < NOW() - INTERVAL '60 seconds'");
 
   app.post("/v1/calls", requireAuth, callLimiter, async (req, res, next) => {
@@ -668,7 +670,7 @@ export function createApp({ pool, env = process.env }) {
     }
   });
 
-  app.get("/v1/calls/active", requireAuth, async (req, res, next) => {
+  app.get("/v1/calls/active", requireAuth, callPollLimiter, async (req, res, next) => {
     try {
       await expireRingingCalls();
       const result = await pool.query(
@@ -739,7 +741,7 @@ export function createApp({ pool, env = process.env }) {
     }
   });
 
-  app.post("/v1/calls/:callId/signals", requireAuth, callLimiter, async (req, res, next) => {
+  app.post("/v1/calls/:callId/signals", requireAuth, callSignalLimiter, async (req, res, next) => {
     if (!callIdPattern.test(req.params.callId)) return res.status(400).json({ error: "invalid_call_id" });
     const kind = req.body?.kind;
     const payload = req.body?.payload;
@@ -778,7 +780,7 @@ export function createApp({ pool, env = process.env }) {
     }
   });
 
-  app.get("/v1/calls/:callId/signals", requireAuth, async (req, res, next) => {
+  app.get("/v1/calls/:callId/signals", requireAuth, callPollLimiter, async (req, res, next) => {
     if (!callIdPattern.test(req.params.callId)) return res.status(400).json({ error: "invalid_call_id" });
     const after = req.query.after === undefined ? 0 : Number(req.query.after);
     if (!Number.isSafeInteger(after) || after < 0) return res.status(400).json({ error: "invalid_signal_cursor" });
