@@ -154,6 +154,22 @@ export function createApp({ pool, env = process.env }) {
 
   app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
 
+  app.get("/v1/me/collectible-ids", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query(
+        `SELECT number, assigned_at AS "assignedAt",
+                (number = $2) AS active
+         FROM collectible_ids
+         WHERE owner_user_id = $1
+         ORDER BY assigned_at DESC NULLS LAST, number`,
+        [req.user.id, req.user.ghostgramId]
+      );
+      res.json({ collectibleIds: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/v1/gifts/catalog", async (_req, res, next) => {
     try {
       const result = await pool.query(
@@ -177,6 +193,53 @@ export function createApp({ pool, env = process.env }) {
       res.json({ gifts: result.rows });
     } catch (error) {
       next(error);
+    }
+  });
+
+  app.post("/v1/me/gifts/:instanceId/transfer", requireAuth, async (req, res, next) => {
+    const targetUsername = String(req.body?.username ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(targetUsername)) {
+      return res.status(400).json({ error: "invalid_recipient" });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const giftResult = await client.query(
+        `SELECT ug.id, ug.owner_user_id, ug.serial_number, g.code, g.title
+         FROM user_gifts ug JOIN gifts g ON g.id = ug.gift_id
+         WHERE ug.id = $1 FOR UPDATE OF ug`,
+        [req.params.instanceId]
+      );
+      const gift = giftResult.rows[0];
+      if (!gift || gift.owner_user_id !== req.user.id) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "gift_not_found" });
+      }
+
+      const recipientResult = await client.query("SELECT id, username FROM users WHERE username = $1", [targetUsername]);
+      const recipient = recipientResult.rows[0];
+      if (!recipient) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "recipient_not_found" });
+      }
+      if (recipient.id === req.user.id) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "cannot_transfer_to_self" });
+      }
+
+      await client.query("UPDATE user_gifts SET owner_user_id = $1 WHERE id = $2", [recipient.id, gift.id]);
+      await client.query(
+        "INSERT INTO gift_transfers (gift_instance_id, from_user_id, to_user_id) VALUES ($1, $2, $3)",
+        [gift.id, req.user.id, recipient.id]
+      );
+      await client.query("COMMIT");
+      res.json({ transferred: true, gift: { id: gift.id, code: gift.code, title: gift.title, serialNumber: gift.serial_number }, recipient: recipient.username });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      next(error);
+    } finally {
+      client.release();
     }
   });
 
