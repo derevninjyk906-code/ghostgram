@@ -10,6 +10,7 @@ on:
     branches:
       - main
       - "test/**"
+      - "feature/**"
     paths:
       - "ghostgram-server/**"
       - ".github/workflows/ghostgram-server.yml"
@@ -61,8 +62,9 @@ jobs:
           PGPASSWORD: ghostgram_test
         run: |
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/003_ghostgram_messaging.sql
-          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/003_ghostgram_messaging.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/004_ghostgram_premium_calls.sql
       - name: Verify starter gift catalog and Stars tables
         env:
           PGPASSWORD: ghostgram_test
@@ -70,6 +72,7 @@ jobs:
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc 'SELECT COUNT(*) FROM gifts')" = "4"
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('star_wallets','star_transactions')")" = "2"
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('conversations','messages')")" = "2"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('premium_entitlements','calls','call_signals')")" = "3"
       - name: Run tests
         run: npm test
       - name: Build API container image
