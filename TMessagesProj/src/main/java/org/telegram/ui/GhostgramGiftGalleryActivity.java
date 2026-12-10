@@ -112,6 +112,8 @@ public class GhostgramGiftGalleryActivity extends UniversalFragment {
             String[] giftDirectories = ApplicationLoader.applicationContext.getAssets().list(ASSET_ROOT);
             if (giftDirectories == null) return;
             for (String giftDirectory : giftDirectories) {
+                // The asset root also contains index.json; only inspect gift directories.
+                if (giftDirectory.endsWith(".json")) continue;
                 try {
                     String manifestPath = ASSET_ROOT + "/" + giftDirectory + "/models.json";
                     byte[] data = readAsset(manifestPath);
