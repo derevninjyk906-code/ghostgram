@@ -49,3 +49,19 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 ## Important
 
 This is a development foundation, not a public production service. Before public deployment, put the API behind HTTPS (for example, a reverse proxy or managed platform), restrict database access, configure backups and monitoring, rotate secrets safely, strengthen admin identity/access controls, and run integration tests. The Compose file is a self-hosting starting point, not a hosted public endpoint. Do not put `ADMIN_API_KEY` in the Android app. Do not expose the admin key in the Android app or commit real secrets. The Android client is not yet connected to this API.
+
+
+## Ghostgram Stars (internal currency)
+
+Ghostgram Stars are an app-owned balance and are separate from Telegram Stars.
+The database stores each user's balance in `star_wallets` and an append-only
+balance-change history in `star_transactions`.
+
+- Authenticated balance: `GET /v1/me/stars` with a Bearer token.
+- Trusted admin grant: `POST /v1/admin/stars/grant` with `X-Admin-Key` and
+  JSON `{"username":"example","amount":100,"description":"Welcome bonus"}`.
+- Grants are limited to 1–1,000,000 Stars per request and are committed with
+  their ledger entry in one database transaction.
+- There is intentionally no public/client-side mint endpoint, cash-out, or
+  real-money purchase flow. A future gift shop must debit the wallet and write
+  its ledger entry atomically on the server.
