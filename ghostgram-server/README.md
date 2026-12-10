@@ -13,19 +13,21 @@ This is the first independent backend slice for Ghostgram. It is separate from T
 - NFT-style digital collectibles with limited collection supplies, unique serial numbers, personal inventory and owner-to-owner transfers.
 - Admin-only NFT minting and gift grants for development/testing.
 
-Ghostgram NFTs are app-native digital collectibles with unique collection serial numbers and an ownership/transfer history. They are **not blockchain assets**, are not minted on a public chain, and have no cash value or external wallet support. The current API supports admin minting and in-app transfers only.\n\nGhostgram IDs are identifiers inside this app only. They are **not telephone numbers** and cannot receive calls or SMS. The `+888` namespace is reserved for collectible IDs assigned by an authorized administrator. The `+1` and `+44` prefixes are visual namespaces and do not route to telephone networks.
+Ghostgram NFTs are app-native digital collectibles with unique collection serial numbers and an ownership/transfer history. They are **not blockchain assets**, are not minted on a public chain, and have no cash value or external wallet support. The current API supports admin minting and in-app transfers only.
+
+Ghostgram IDs are identifiers inside this app only. They are **not telephone numbers** and cannot receive calls or SMS. The `+888` namespace is reserved for collectible IDs assigned by an authorized administrator. The `+1` and `+44` prefixes are visual namespaces and do not route to telephone networks.
 
 ## Run locally
 
 Requirements: Docker Engine and Docker Compose v2.
 
 1. Copy `.env.example` to `.env`.
-2. Set `POSTGRES_PASSWORD` to a long random password.
-3. Set `JWT_SECRET` and `ADMIN_API_KEY` to two different random secrets (at least 32 characters each).
+2. Generate three independent secrets with `openssl rand -hex 32`.
+3. Put the first value in `POSTGRES_PASSWORD`, the second in `JWT_SECRET`, and the third in `ADMIN_API_KEY`. Keep the values private. The hex format avoids URL-encoding problems in the database connection string.
 4. Start both services: `docker compose up -d --build`.
 5. Check `http://localhost:8080/health`; the response must contain `ok: true`.
 
-The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The database schema and starter catalog are initialized automatically on the first database creation. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL`, then run `npm install` and `npm run dev`.
+The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The database schema and starter catalog are initialized automatically on the first database creation. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL` to its connection string (using the same database password), then run `npm install` and `npm run dev`. In Compose, the API's `DATABASE_URL` is generated from `POSTGRES_PASSWORD` and the internal database hostname.
 
 ## API
 
