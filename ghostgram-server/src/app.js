@@ -76,7 +76,7 @@ export function createApp({ pool, env = process.env }) {
         return res.status(400).json({ error: "invalid_username", message: "Username must be 3–32 letters, digits or underscores." });
       }
       if (typeof password !== "string" || password.length < 10 || Buffer.byteLength(password, "utf8") > 72) {
-        return res.status(400).json({ error: "invalid_password", message: "Password must be 10–72 characters." });
+        return res.status(400).json({ error: "invalid_password", message: "Password must contain at least 10 characters and no more than 72 UTF-8 bytes." });
       }
 
       const passwordHash = await bcrypt.hash(password, 12);
@@ -187,7 +187,7 @@ export function createApp({ pool, env = process.env }) {
   // balance changes: a future shop must debit and ledger in one DB transaction.
   app.post("/v1/admin/stars/grant", adminLimiter, requireAdmin, async (req, res, next) => {
     const username = String(req.body?.username ?? "").trim().toLowerCase();
-    const amount = Number(req.body?.amount);
+    const amount = req.body?.amount;
     const description = String(req.body?.description ?? "Admin grant").trim().slice(0, 160);
     if (!/^[a-z0-9_]{3,32}$/.test(username) || !Number.isSafeInteger(amount) || amount < 1 || amount > 1000000) {
       return res.status(400).json({ error: "invalid_star_grant" });
@@ -508,7 +508,7 @@ export function createApp({ pool, env = process.env }) {
   app.post("/v1/admin/nfts/mint", adminLimiter, requireAdmin, async (req, res, next) => {
     const username = String(req.body?.username ?? "").trim().toLowerCase();
     const collectionSlug = String(req.body?.collectionSlug ?? "").trim().toLowerCase();
-    const quantity = Number(req.body?.quantity ?? 1);
+    const quantity = req.body?.quantity ?? 1;
     if (!/^[a-z0-9_]{3,32}$/.test(username) ||
         !/^[a-z0-9-]{2,48}$/.test(collectionSlug) ||
         !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
