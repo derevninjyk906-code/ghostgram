@@ -10,7 +10,7 @@ This is the first independent backend slice for Ghostgram. It is separate from T
 - Automatically assigned internal virtual IDs in either the `+1 1234 5678` or `+44 1234 5678` display format.
 - Admin-only assignment of collectible IDs such as `+888 8888`, with atomic conflict protection.
 - Append-only assignment history with an admin-only lookup endpoint.
-- Original Ghostgram gift catalog and per-user gift inventory.
+- Original Ghostgram gift catalog and per-user gift inventory.\n- Deterministic gift crafting: three gifts of the same rarity are consumed to create one randomly selected gift of the next rarity (common → rare → epic → legendary); legendary gifts cannot be crafted further. Crafting is atomic and recorded in a history table.
 - NFT-style digital collectibles with limited collection supplies, unique serial numbers, personal inventory and owner-to-owner transfers.
 - Admin-only NFT minting and gift grants for development/testing.
 
