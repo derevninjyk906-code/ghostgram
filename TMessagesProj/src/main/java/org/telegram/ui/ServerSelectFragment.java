@@ -234,6 +234,7 @@ public class ServerSelectFragment extends BaseFragment {
             rows.addAll(custom);
         }
 
+        rows.add("ghostgram");
         rows.add("add");
         rows.add("spacer");
         return rows;
@@ -245,6 +246,10 @@ public class ServerSelectFragment extends BaseFragment {
         Object o = rows.get(position);
         if (o instanceof OwpengramServer) {
             presentFragment(new ServerInfoFragment((OwpengramServer) o, this::reloadServers));
+        } else if ("ghostgram".equals(o)) {
+            getParentActivity().getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
+                    .edit().putString("base_url", "https://ghostgram-api-test.onrender.com").apply();
+            presentFragment(new GhostgramAccountActivity());
         } else if ("add".equals(o)) {
             presentFragment(new AddServerFragment(null, saved -> {
                 reloadServers();
@@ -396,6 +401,7 @@ public class ServerSelectFragment extends BaseFragment {
             Object o = buildRows().get(position);
             if (o instanceof OwpengramServer) return TYPE_SERVER;
             if ("add".equals(o)) return TYPE_ADD;
+            if ("ghostgram".equals(o)) return TYPE_GHOSTGRAM;
             if ("spacer".equals(o)) return TYPE_SPACER;
             return TYPE_HEADER;
         }
@@ -405,6 +411,7 @@ public class ServerSelectFragment extends BaseFragment {
             switch (type) {
                 case TYPE_SERVER: return new ServerHolder(new ServerCell(context));
                 case TYPE_ADD:    return new SimpleHolder(buildAddCell(context));
+                case TYPE_GHOSTGRAM: return new SimpleHolder(buildGhostgramCell(context));
                 case TYPE_HEADER: return new HeaderHolder(buildHeader(context));
                 default:          return new SimpleHolder(buildSpacer(context));
             }
@@ -463,6 +470,35 @@ public class ServerSelectFragment extends BaseFragment {
         row.setLayoutParams(new RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
+    }
+
+
+    private View buildGhostgramCell(Context context) {
+        TextView tv = new TextView(context);
+        tv.setText("✦  Open Ghostgram · independent account");
+        tv.setTextSize(15);
+        tv.setTextColor(Color.WHITE);
+        tv.setTypeface(AndroidUtilities.bold());
+        tv.setGravity(Gravity.CENTER);
+        tv.setMinimumHeight(dp(54));
+        tv.setPadding(dp(16), 0, dp(16), 0);
+        tv.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
+                dp(16), 0xFF6954C8, 0xFF5140A8));
+        tv.setOnClickListener(v -> onRowClick(ghostgramRowPosition()));
+        tv.setLayoutParams(new RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tv.getLayoutParams();
+        lp.setMargins(dp(20), dp(12), dp(20), dp(4));
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private int ghostgramRowPosition() {
+        List<Object> rows = buildRows();
+        for (int i = 0; i < rows.size(); i++) {
+            if ("ghostgram".equals(rows.get(i))) return i;
+        }
+        return -1;
     }
 
     private int addRowPosition() {
