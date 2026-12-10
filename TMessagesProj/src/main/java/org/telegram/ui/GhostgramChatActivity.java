@@ -40,7 +40,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     }
     @Override protected boolean useSimpleActionBar() { return true; }
     @Override protected CharSequence getTitle() { return "@" + username; }
-    @Override protected void onFragmentCreate() { super.onFragmentCreate(); loadMessages(); }
+    @Override public void onResume() { super.onResume(); loadMessages(); }
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
