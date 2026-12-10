@@ -9,7 +9,7 @@ The project is being rebranded and developed with its own visual identity and pr
 - Android client source code is maintained in this repository.
 - The application ID is `com.ghostgram.messenger`.
 - Ghostgram launcher branding is being introduced in the development branch.
-- An independent development API for accounts, virtual IDs and Ghostgram gift collectibles is under `ghostgram-server/`; it is not yet connected to the Android client.
+- An independent development API for accounts, virtual IDs, collectible gifts and an internal Ghostgram Stars balance is under `ghostgram-server/`; it is not yet connected to the Android client.
 - The inherited Telegram gift and wallet modules are not proof of Ghostgram backend support.
 - Builds and feature changes must be tested before being described as release-ready.
 
