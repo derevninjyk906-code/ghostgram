@@ -561,6 +561,239 @@ export function createApp({ pool, env = process.env }) {
     }
   });
 
+
+  app.get("/v1/me/premium", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query(
+        'SELECT expires_at AS "expiresAt" FROM premium_entitlements WHERE user_id = $1',
+        [req.user.id]
+      );
+      const expiresAt = result.rows[0]?.expiresAt ?? null;
+      const active = !!expiresAt && new Date(expiresAt).getTime() > Date.now();
+      res.json({ active, expiresAt });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/admin/premium/grant", adminLimiter, requireAdmin, async (req, res, next) => {
+    const username = String(req.body?.username ?? "").trim().toLowerCase();
+    const days = req.body?.days ?? 30;
+    if (!/^[a-z0-9_]{3,32}$/.test(username) || !Number.isInteger(days) || days < 1 || days > 3650) {
+      return res.status(400).json({ error: "invalid_premium_grant" });
+    }
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const userResult = await client.query(
+        "SELECT id, username FROM users WHERE username = $1 FOR UPDATE",
+        [username]
+      );
+      const user = userResult.rows[0];
+      if (!user) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "user_not_found" });
+      }
+      const result = await client.query(
+        `INSERT INTO premium_entitlements (user_id, expires_at, granted_by)
+         VALUES ($1, NOW() + ($2 * INTERVAL '1 day'), 'admin')
+         ON CONFLICT (user_id) DO UPDATE
+           SET expires_at = GREATEST(premium_entitlements.expires_at, NOW()) + ($2 * INTERVAL '1 day'),
+               granted_by = 'admin',
+               updated_at = NOW()
+         RETURNING expires_at AS "expiresAt"`,
+        [user.id, days]
+      );
+      await client.query("COMMIT");
+      res.status(201).json({ granted: true, username: user.username, days, expiresAt: result.rows[0].expiresAt });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      next(error);
+    } finally {
+      client?.release();
+    }
+  });
+
+  app.post("/v1/admin/premium/revoke", adminLimiter, requireAdmin, async (req, res, next) => {
+    const username = String(req.body?.username ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) return res.status(400).json({ error: "invalid_username" });
+    try {
+      const userResult = await pool.query("SELECT id, username FROM users WHERE username = $1", [username]);
+      const user = userResult.rows[0];
+      if (!user) return res.status(404).json({ error: "user_not_found" });
+      const result = await pool.query("DELETE FROM premium_entitlements WHERE user_id = $1 RETURNING user_id", [user.id]);
+      res.json({ revoked: result.rowCount > 0, username: user.username });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  const callIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const callLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
+
+  app.post("/v1/calls", requireAuth, callLimiter, async (req, res, next) => {
+    const recipientKey = String(req.body?.recipient ?? req.body?.username ?? "").trim().toLowerCase();
+    const mediaType = req.body?.mediaType ?? "audio";
+    if (!/^(?:[a-z0-9_]{3,32}|\\+[0-9]{1,3} [0-9 ]{4,20})$/.test(recipientKey) ||
+        !["audio", "video"].includes(mediaType)) {
+      return res.status(400).json({ error: "invalid_call_request" });
+    }
+    try {
+      const recipientResult = await pool.query(
+        "SELECT id, username FROM users WHERE lower(username) = $1 OR lower(ghostgram_id) = $1 LIMIT 1",
+        [recipientKey]
+      );
+      const recipient = recipientResult.rows[0];
+      if (!recipient) return res.status(404).json({ error: "recipient_not_found" });
+      if (recipient.id === req.user.id) return res.status(400).json({ error: "cannot_call_self" });
+      const active = await pool.query(
+        "SELECT id FROM calls WHERE status IN ('ringing', 'accepted') AND (caller_user_id IN ($1, $2) OR callee_user_id IN ($1, $2)) LIMIT 1",
+        [req.user.id, recipient.id]
+      );
+      if (active.rows[0]) return res.status(409).json({ error: "user_busy" });
+      const result = await pool.query(
+        `INSERT INTO calls (caller_user_id, callee_user_id, media_type)
+         VALUES ($1, $2, $3)
+         RETURNING id, media_type AS "mediaType", status, created_at AS "createdAt"`,
+        [req.user.id, recipient.id, mediaType]
+      );
+      res.status(201).json({ call: { ...result.rows[0], recipient: recipient.username } });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/v1/calls/active", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query(
+        `SELECT c.id, c.media_type AS "mediaType", c.status,
+                c.caller_user_id AS "callerUserId", c.callee_user_id AS "calleeUserId",
+                caller.username AS "callerUsername", callee.username AS "calleeUsername",
+                c.created_at AS "createdAt", c.answered_at AS "answeredAt"
+         FROM calls c
+         JOIN users caller ON caller.id = c.caller_user_id
+         JOIN users callee ON callee.id = c.callee_user_id
+         WHERE (c.caller_user_id = $1 OR c.callee_user_id = $1)
+           AND c.status IN ('ringing', 'accepted')
+         ORDER BY c.created_at DESC LIMIT 1`,
+        [req.user.id]
+      );
+      res.json({ call: result.rows[0] ?? null });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/calls/:callId/accept", requireAuth, callLimiter, async (req, res, next) => {
+    if (!callIdPattern.test(req.params.callId)) return res.status(400).json({ error: "invalid_call_id" });
+    try {
+      const result = await pool.query(
+        `UPDATE calls SET status = 'accepted', answered_at = NOW()
+         WHERE id = $1 AND callee_user_id = $2 AND status = 'ringing'
+         RETURNING id, status, answered_at AS "answeredAt"`,
+        [req.params.callId, req.user.id]
+      );
+      if (!result.rows[0]) return res.status(409).json({ error: "call_not_ringing_or_not_recipient" });
+      res.json({ call: result.rows[0] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/calls/:callId/decline", requireAuth, callLimiter, async (req, res, next) => {
+    if (!callIdPattern.test(req.params.callId)) return res.status(400).json({ error: "invalid_call_id" });
+    try {
+      const result = await pool.query(
+        `UPDATE calls SET status = 'declined', ended_at = NOW()
+         WHERE id = $1 AND callee_user_id = $2 AND status = 'ringing'
+         RETURNING id, status`,
+        [req.params.callId, req.user.id]
+      );
+      if (!result.rows[0]) return res.status(409).json({ error: "call_not_ringing_or_not_recipient" });
+      res.json({ call: result.rows[0] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/calls/:callId/end", requireAuth, callLimiter, async (req, res, next) => {
+    if (!callIdPattern.test(req.params.callId)) return res.status(400).json({ error: "invalid_call_id" });
+    try {
+      const result = await pool.query(
+        `UPDATE calls SET status = 'ended', ended_at = NOW()
+         WHERE id = $1 AND (caller_user_id = $2 OR callee_user_id = $2)
+           AND status IN ('ringing', 'accepted')
+         RETURNING id, status`,
+        [req.params.callId, req.user.id]
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: "active_call_not_found" });
+      res.json({ call: result.rows[0] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/calls/:callId/signals", requireAuth, callLimiter, async (req, res, next) => {
+    if (!callIdPattern.test(req.params.callId)) return res.status(400).json({ error: "invalid_call_id" });
+    const kind = req.body?.kind;
+    const payload = req.body?.payload;
+    if (!["offer", "answer", "ice"].includes(kind) || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return res.status(400).json({ error: "invalid_call_signal" });
+    }
+    let serialized;
+    try { serialized = JSON.stringify(payload); } catch { return res.status(400).json({ error: "invalid_call_signal" }); }
+    if (Buffer.byteLength(serialized, "utf8") > 16000) return res.status(413).json({ error: "call_signal_too_large" });
+    if (kind === "ice" && (typeof payload.candidate !== "string" || payload.candidate.length > 4096 ||
+        !Number.isInteger(payload.sdpMLineIndex) || payload.sdpMLineIndex < 0 ||
+        (payload.sdpMid !== null && payload.sdpMid !== undefined && typeof payload.sdpMid !== "string"))) {
+      return res.status(400).json({ error: "invalid_ice_candidate" });
+    }
+    if (kind !== "ice" && (typeof payload.sdp !== "string" || payload.sdp.length > 15000)) {
+      return res.status(400).json({ error: "invalid_session_description" });
+    }
+    try {
+      const call = await pool.query(
+        "SELECT id FROM calls WHERE id = $1 AND (caller_user_id = $2 OR callee_user_id = $2) AND status IN ('ringing', 'accepted')",
+        [req.params.callId, req.user.id]
+      );
+      if (!call.rows[0]) return res.status(404).json({ error: "active_call_not_found" });
+      const result = await pool.query(
+        `INSERT INTO call_signals (call_id, sender_user_id, kind, payload)
+         VALUES ($1, $2, $3, $4::jsonb) RETURNING id`,
+        [req.params.callId, req.user.id, kind, serialized]
+      );
+      res.status(201).json({ accepted: true, signalId: result.rows[0].id });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/v1/calls/:callId/signals", requireAuth, async (req, res, next) => {
+    if (!callIdPattern.test(req.params.callId)) return res.status(400).json({ error: "invalid_call_id" });
+    const after = req.query.after === undefined ? 0 : Number(req.query.after);
+    if (!Number.isSafeInteger(after) || after < 0) return res.status(400).json({ error: "invalid_signal_cursor" });
+    try {
+      const membership = await pool.query(
+        "SELECT id FROM calls WHERE id = $1 AND (caller_user_id = $2 OR callee_user_id = $2)",
+        [req.params.callId, req.user.id]
+      );
+      if (!membership.rows[0]) return res.status(404).json({ error: "call_not_found" });
+      const result = await pool.query(
+        `SELECT id, kind, payload, created_at AS "createdAt"
+         FROM call_signals
+         WHERE call_id = $1 AND sender_user_id <> $2 AND id > $3
+         ORDER BY id ASC LIMIT 100`,
+        [req.params.callId, req.user.id, after]
+      );
+      res.json({ signals: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/v1/admin/collectible-ids/assign", adminLimiter, requireAdmin, async (req, res, next) => {
     try {
       const username = String(req.body?.username ?? "").trim().toLowerCase();
