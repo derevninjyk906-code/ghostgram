@@ -134,7 +134,7 @@ function createNftAdminServer({ mintedCount = 0, maxSupply = 10 } = {}) {
         if (sql.includes("FROM nft_collections WHERE slug")) {
           return { rows: [{ id: "collection-1", slug: "ghost-silver", title: "Ghost Silver", maxSupply }] };
         }
-        if (sql.includes("SELECT COUNT(*)::int AS count")) return { rows: [{ count: mintedCount }] };
+        if (sql.includes("SELECT COUNT(*)::int AS count")) return { rows: [{ count: mintedCount, maxTokenNumber: mintedCount }] };
         if (sql.includes("INSERT INTO nft_items")) {
           return { rows: [{ id: "nft-" + nextToken, tokenNumber: nextToken++, mintedAt: "2026-12-10T00:00:00.000Z" }] };
         }
@@ -348,4 +348,17 @@ test("gift transfer rejects malformed instance IDs before opening a transaction"
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invalid_gift_id" });
   assert.equal(fixture.calls.some(call => call.sql === "BEGIN"), false);
+});
+
+
+test("malformed JSON receives a client error instead of an internal server error", async t => {
+  const fixture = createStarsTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{invalid"
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_request_body" });
 });
