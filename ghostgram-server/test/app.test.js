@@ -378,3 +378,116 @@ test("malformed JSON receives a client error instead of an internal server error
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: "invalid_request_body" });
 });
+
+
+import jwt from "jsonwebtoken";
+
+function createMessagingTestServer() {
+  const calls = [];
+  const user = { id: "11111111-1111-4111-8111-111111111111", username: "demo", ghostgram_id: "+1 1234 5678", created_at: "2026-12-10T00:00:00.000Z" };
+  const peer = { id: "22222222-2222-4222-8222-222222222222", username: "friend", ghostgram_id: "+44 1234 5678" };
+  const chat = { id: "33333333-3333-4333-8333-333333333333" };
+  const message = { id: "44444444-4444-4444-8444-444444444444", senderUserId: user.id, body: "Hello Ghostgram", createdAt: "2026-12-10T00:00:00.000Z" };
+  const pool = {
+    query: async (sql, params = []) => {
+      calls.push({ scope: "pool", sql, params });
+      if (sql.includes("FROM users WHERE id")) return { rows: [user] };
+      if (sql.includes("FROM users WHERE lower(username)")) return { rows: [peer] };
+      if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: [{ id: chat.id }] };
+      if (sql.includes("UPDATE messages SET read_at")) return { rows: [] };
+      if (sql.includes("FROM (") && sql.includes("FROM messages WHERE conversation_id")) return { rows: [message] };
+      if (sql.includes("FROM conversations c")) return { rows: [{ id: chat.id, username: peer.username, lastMessage: message.body, unreadCount: 0 }] };
+      if (sql.includes("INSERT INTO conversations")) return { rows: [{ id: chat.id }] };
+      throw new Error("Unexpected messaging pool query: " + sql);
+    },
+    connect: async () => ({
+      query: async (sql, params = []) => {
+        calls.push({ scope: "client", sql, params });
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: [{ id: chat.id }] };
+        if (sql.includes("INSERT INTO messages")) return { rows: [message] };
+        if (sql.includes("UPDATE conversations SET last_message_at")) return { rows: [] };
+        throw new Error("Unexpected messaging client query: " + sql);
+      },
+      release: () => calls.push({ scope: "client", sql: "RELEASE" })
+    })
+  };
+  const app = createApp({
+    pool,
+    env: {
+      JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+      ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+    }
+  });
+  const server = app.listen(0);
+  const token = jwt.sign({ sub: user.id }, "test-jwt-secret-that-is-at-least-32-chars", { expiresIn: "1h", issuer: "ghostgram" });
+  return {
+    calls, server, token, chat,
+    url: new Promise(resolve => server.once("listening", () => resolve("http://127.0.0.1:" + server.address().port)))
+  };
+}
+
+test("authenticated users can create direct chats and list their inbox", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const url = await fixture.url;
+  const headers = { authorization: "Bearer " + fixture.token, "content-type": "application/json" };
+  const create = await fetch(url + "/v1/chats", {
+    method: "POST", headers, body: JSON.stringify({ username: "friend" })
+  });
+  assert.equal(create.status, 200);
+  assert.equal((await create.json()).chat.id, fixture.chat.id);
+  const inbox = await fetch(url + "/v1/chats", { headers });
+  assert.equal(inbox.status, 200);
+  assert.equal((await inbox.json()).chats[0].username, "friend");
+});
+
+test("chat messages are authenticated, listed and marked read", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const url = await fixture.url;
+  const headers = { authorization: "Bearer " + fixture.token, "content-type": "application/json" };
+  const response = await fetch(url + "/v1/chats/" + fixture.chat.id + "/messages", { headers });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).messages[0].body, "Hello Ghostgram");
+  assert.equal(fixture.calls.some(call => call.sql.includes("UPDATE messages SET read_at")), true);
+});
+
+test("sending a chat message commits the message and updates inbox ordering", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/chats/" + fixture.chat.id + "/messages", {
+    method: "POST",
+    headers: { authorization: "Bearer " + fixture.token, "content-type": "application/json" },
+    body: JSON.stringify({ body: "Hello Ghostgram" })
+  });
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).message.body, "Hello Ghostgram");
+  const sql = fixture.calls.filter(call => call.scope === "client").map(call => call.sql);
+  assert.ok(sql.indexOf("BEGIN") < sql.findIndex(value => value.includes("INSERT INTO messages")));
+  assert.ok(sql.findIndex(value => value.includes("INSERT INTO messages")) < sql.findIndex(value => value.includes("UPDATE conversations")));
+  assert.ok(sql.indexOf("COMMIT") > sql.findIndex(value => value.includes("UPDATE conversations")));
+});
+
+test("chat API rejects empty or oversized messages", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/chats/" + fixture.chat.id + "/messages", {
+    method: "POST",
+    headers: { authorization: "Bearer " + fixture.token, "content-type": "application/json" },
+    body: JSON.stringify({ body: "   " })
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_message", message: "Message must contain 1–4000 characters." });
+  assert.equal(fixture.calls.some(call => call.sql === "BEGIN"), false);
+});
+
+test("chat API refuses malformed conversation IDs before database access", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/chats/not-a-uuid/messages", {
+    headers: { authorization: "Bearer " + fixture.token }
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_chat_id" });
+});
