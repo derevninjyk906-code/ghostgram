@@ -66,6 +66,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
             }
             items.add(UItem.asButton(4, "Refresh account and Stars balance"));
             items.add(UItem.asButton(9, "Open Ghostgram Chats"));
+            items.add(UItem.asButton(10, "Ghostgram Premium"));
             items.add(UItem.asButton(5, "Sign out on this device"));
         } else {
             items.add(UItem.asButton(2, "Create Ghostgram account"));
@@ -87,6 +88,8 @@ public class GhostgramAccountActivity extends UniversalFragment {
             refreshAccount();
         } else if (item.id == 9) {
             presentFragment(new GhostgramChatsActivity());
+        } else if (item.id == 10) {
+            presentFragment(new GhostgramPremiumActivity());
         } else if (item.id == 5) {
             preferences().edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID).apply();
             showMessage("Signed out", "The Ghostgram session was removed from this device. Open this page again to sign in.");
