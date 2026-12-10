@@ -7,7 +7,8 @@ This is the first independent backend slice for Ghostgram. It is separate from T
 - Account registration with username and password.
 - Login by username **or Ghostgram virtual ID** plus password.
 - Automatically assigned internal virtual IDs in either the `+1 1234 5678` or `+44 1234 5678` display format.
-- Admin-only assignment of collectible IDs such as `+888 8888`.
+- Admin-only assignment of collectible IDs such as `+888 8888`, with atomic conflict protection.
+- Append-only assignment history with an admin-only lookup endpoint.
 - Original Ghostgram gift catalog and per-user gift inventory.
 - Admin-only gift grants for development/testing.
 
@@ -34,7 +35,8 @@ The API listens on port 8080 by default. Check `GET /health`.
 - `GET /v1/me/gifts` — requires a bearer token
 - `GET /v1/me/collectible-ids` — lists collectible IDs owned by the signed-in account
 - `POST /v1/me/gifts/:instanceId/transfer` — transfers an owned gift to another username; requires a bearer token; body: `{ "username": "friend" }`
-- `POST /v1/admin/collectible-ids/assign` — requires `X-Admin-Key`; body: `{ "username": "demo", "number": "+888 8888" }`
+- `POST /v1/admin/collectible-ids/assign` — requires `X-Admin-Key`; body: `{ "username": "demo", "number": "+888 8888" }`.
+- `GET /v1/admin/collectible-ids/:number/history` — requires `X-Admin-Key`; returns the assignment audit history.
 - `POST /v1/admin/gifts/grant` — requires `X-Admin-Key`; body: `{ "username": "demo", "giftCode": "silver-comet", "quantity": 1 }`
 
 ## Important
