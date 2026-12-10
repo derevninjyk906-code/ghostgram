@@ -100,6 +100,11 @@ public class GhostgramGiftGalleryActivity extends UniversalFragment {
         }
     }
 
+    @Override
+    protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
+        return false;
+    }
+
     private void loadGiftAssets() {
         if (assetsLoaded) return;
         assetsLoaded = true;
