@@ -425,6 +425,18 @@ function createMessagingTestServer({ isMember = true } = {}) {
   };
 }
 
+test("direct chats can be started using a Ghostgram virtual ID", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/chats", {
+    method: "POST",
+    headers: { authorization: "Bearer " + fixture.token, "content-type": "application/json" },
+    body: JSON.stringify({ username: "+44 1234 5678" })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).chat.username, "friend");
+});
+
 test("authenticated users can create direct chats and list their inbox", async t => {
   const fixture = createMessagingTestServer();
   t.after(() => fixture.server.close());
