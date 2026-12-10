@@ -75,7 +75,7 @@ export function createApp({ pool, env = process.env }) {
       if (!/^[a-z0-9_]{3,32}$/.test(username)) {
         return res.status(400).json({ error: "invalid_username", message: "Username must be 3–32 letters, digits or underscores." });
       }
-      if (typeof password !== "string" || password.length < 10 || password.length > 72) {
+      if (typeof password !== "string" || password.length < 10 || Buffer.byteLength(password, "utf8") > 72) {
         return res.status(400).json({ error: "invalid_password", message: "Password must be 10–72 characters." });
       }
 
@@ -535,10 +535,11 @@ export function createApp({ pool, env = process.env }) {
         return res.status(404).json({ error: "collection_not_found" });
       }
       const countResult = await client.query(
-        "SELECT COUNT(*)::int AS count FROM nft_items WHERE collection_id = $1",
+        "SELECT COUNT(*)::int AS count, COALESCE(MAX(token_number), 0)::int AS \"maxTokenNumber\" FROM nft_items WHERE collection_id = $1",
         [collection.id]
       );
       const mintedCount = countResult.rows[0].count;
+      const maxTokenNumber = countResult.rows[0].maxTokenNumber;
       if (collection.maxSupply !== null && mintedCount + quantity > collection.maxSupply) {
         await client.query("ROLLBACK");
         return res.status(409).json({ error: "collection_supply_exceeded", remaining: Math.max(0, collection.maxSupply - mintedCount) });
@@ -550,7 +551,7 @@ export function createApp({ pool, env = process.env }) {
           `INSERT INTO nft_items (collection_id, token_number, owner_user_id, minted_by)
            VALUES ($1, $2, $3, 'admin')
            RETURNING id, token_number AS "tokenNumber", minted_at AS "mintedAt"`,
-          [collection.id, mintedCount + index + 1, user.id]
+          [collection.id, maxTokenNumber + index + 1, user.id]
         );
         minted.push(inserted.rows[0]);
       }
@@ -623,9 +624,18 @@ export function createApp({ pool, env = process.env }) {
   });
 
   app.use((error, _req, res, _next) => {
-    // Keep internal database details out of API responses.
+    // Keep internal database details out of API responses while preserving
+    // safe client-error status codes emitted by body-parser.
     console.error(error);
-    res.status(500).json({ error: "internal_server_error" });
+    const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+      ? error.status
+      : 500;
+    const code = status === 413
+      ? "payload_too_large"
+      : status === 400
+        ? "invalid_request_body"
+        : "internal_server_error";
+    res.status(status).json({ error: code });
   });
 
   return app;
