@@ -1,0 +1,44 @@
+name: Ghostgram backend tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ghostgram-server/**"
+      - ".github/workflows/backend-test.yml"
+  push:
+    branches:
+      - main
+      - "test/**"
+    paths:
+      - "ghostgram-server/**"
+      - ".github/workflows/backend-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    name: Test Ghostgram API
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ghostgram-server
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ghostgram-server/package.json
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run backend tests
+        run: npm test
