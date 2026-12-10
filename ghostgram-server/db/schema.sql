@@ -118,3 +118,26 @@ INSERT INTO nft_collections (slug, title, description, rarity, image_key, max_su
     ('phantom-crown', 'Phantom Crown', 'An elite symbol from the hidden collection.', 'epic', 'phantom-crown', 250),
     ('eclipse-one', 'Eclipse One', 'A legendary first-edition Ghostgram collectible.', 'legendary', 'eclipse-one', 50)
 ON CONFLICT (slug) DO NOTHING;
+
+
+-- Ghostgram Stars are an internal, non-cash app balance.
+-- The ledger records every balance change; only trusted server-side grants
+-- can create Stars until a separately reviewed purchase flow is implemented.
+CREATE TABLE IF NOT EXISTS star_wallets (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS star_transactions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount BIGINT NOT NULL CHECK (amount <> 0),
+    balance_after BIGINT NOT NULL CHECK (balance_after >= 0),
+    transaction_type VARCHAR(24) NOT NULL CHECK (transaction_type IN ('admin_grant', 'gift_purchase', 'gift_refund')),
+    description VARCHAR(160) NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS star_transactions_user_idx
+    ON star_transactions(user_id, created_at DESC);
