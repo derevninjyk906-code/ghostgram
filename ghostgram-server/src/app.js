@@ -162,6 +162,102 @@ export function createApp({ pool, env = process.env }) {
 
   app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
 
+  // Ghostgram NFTs are app-owned digital collectibles. They are not blockchain tokens.
+  app.get("/v1/nfts/collections", async (_req, res, next) => {
+    try {
+      const result = await pool.query(
+        `SELECT c.slug, c.title, c.description, c.rarity,
+                c.image_key AS "imageKey", c.max_supply AS "maxSupply",
+                COUNT(i.id)::int AS "mintedCount"
+         FROM nft_collections c
+         LEFT JOIN nft_items i ON i.collection_id = c.id
+         GROUP BY c.id
+         ORDER BY CASE c.rarity WHEN 'common' THEN 1 WHEN 'rare' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END, c.title`
+      );
+      res.json({ collections: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/v1/me/nfts", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query(
+        `SELECT i.id, c.slug AS "collectionSlug", c.title AS "collectionTitle",
+                c.rarity, c.image_key AS "imageKey", i.token_number AS "tokenNumber",
+                i.metadata, i.minted_at AS "mintedAt"
+         FROM nft_items i
+         JOIN nft_collections c ON c.id = i.collection_id
+         WHERE i.owner_user_id = $1
+         ORDER BY i.minted_at DESC, c.slug, i.token_number`,
+        [req.user.id]
+      );
+      res.json({ nfts: result.rows });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/v1/me/nfts/:nftId/transfer", requireAuth, async (req, res, next) => {
+    const targetUsername = String(req.body?.username ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(targetUsername)) {
+      return res.status(400).json({ error: "invalid_recipient" });
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.nftId)) {
+      return res.status(400).json({ error: "invalid_nft_id" });
+    }
+
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const itemResult = await client.query(
+        `SELECT i.id, i.owner_user_id, i.token_number, c.slug, c.title
+         FROM nft_items i JOIN nft_collections c ON c.id = i.collection_id
+         WHERE i.id = $1 FOR UPDATE OF i`,
+        [req.params.nftId]
+      );
+      const item = itemResult.rows[0];
+      if (!item || item.owner_user_id !== req.user.id) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "nft_not_found" });
+      }
+
+      const recipientResult = await client.query(
+        "SELECT id, username FROM users WHERE username = $1",
+        [targetUsername]
+      );
+      const recipient = recipientResult.rows[0];
+      if (!recipient) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "recipient_not_found" });
+      }
+      if (recipient.id === req.user.id) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "cannot_transfer_to_self" });
+      }
+
+      await client.query("UPDATE nft_items SET owner_user_id = $1 WHERE id = $2", [recipient.id, item.id]);
+      await client.query(
+        "INSERT INTO nft_transfers (nft_item_id, from_user_id, to_user_id) VALUES ($1, $2, $3)",
+        [item.id, req.user.id, recipient.id]
+      );
+      await client.query("COMMIT");
+      res.json({
+        transferred: true,
+        nft: { id: item.id, collectionSlug: item.slug, collectionTitle: item.title, tokenNumber: item.token_number },
+        recipient: recipient.username
+      });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      next(error);
+    } finally {
+      client?.release();
+    }
+  });
+
   app.get("/v1/me/collectible-ids", requireAuth, async (req, res, next) => {
     try {
       const result = await pool.query(
@@ -328,6 +424,71 @@ export function createApp({ pool, env = process.env }) {
       res.json({ number, assignments: result.rows });
     } catch (error) {
       next(error);
+    }
+  });
+
+  app.post("/v1/admin/nfts/mint", adminLimiter, requireAdmin, async (req, res, next) => {
+    const username = String(req.body?.username ?? "").trim().toLowerCase();
+    const collectionSlug = String(req.body?.collectionSlug ?? "").trim().toLowerCase();
+    const quantity = Number(req.body?.quantity ?? 1);
+    if (!/^[a-z0-9_]{3,32}$/.test(username) ||
+        !/^[a-z0-9-]{2,48}$/.test(collectionSlug) ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+      return res.status(400).json({ error: "invalid_mint" });
+    }
+
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const userResult = await client.query("SELECT id, username FROM users WHERE username = $1", [username]);
+      const user = userResult.rows[0];
+      if (!user) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "user_not_found" });
+      }
+      const collectionResult = await client.query(
+        "SELECT id, slug, title, max_supply AS \"maxSupply\" FROM nft_collections WHERE slug = $1 FOR UPDATE",
+        [collectionSlug]
+      );
+      const collection = collectionResult.rows[0];
+      if (!collection) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "collection_not_found" });
+      }
+      const countResult = await client.query(
+        "SELECT COUNT(*)::int AS count FROM nft_items WHERE collection_id = $1",
+        [collection.id]
+      );
+      const mintedCount = countResult.rows[0].count;
+      if (collection.maxSupply !== null && mintedCount + quantity > collection.maxSupply) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "collection_supply_exceeded", remaining: Math.max(0, collection.maxSupply - mintedCount) });
+      }
+
+      const minted = [];
+      for (let index = 0; index < quantity; index++) {
+        const inserted = await client.query(
+          `INSERT INTO nft_items (collection_id, token_number, owner_user_id, minted_by)
+           VALUES ($1, $2, $3, 'admin')
+           RETURNING id, token_number AS "tokenNumber", minted_at AS "mintedAt"`,
+          [collection.id, mintedCount + index + 1, user.id]
+        );
+        minted.push(inserted.rows[0]);
+      }
+      await client.query("COMMIT");
+      res.status(201).json({
+        minted,
+        owner: user.username,
+        collection: { slug: collection.slug, title: collection.title }
+      });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      next(error);
+    } finally {
+      client?.release();
     }
   });
 
