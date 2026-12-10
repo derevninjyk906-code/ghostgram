@@ -27,7 +27,7 @@ Requirements: Docker Engine and Docker Compose v2.
 4. Start both services: `docker compose up -d --build`.
 5. Check `http://localhost:8080/health`; the response must contain `ok: true`.
 
-The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The database schema and starter catalog are initialized automatically on the first database creation. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL` to its connection string (using the same database password), then run `npm install` and `npm run dev`. In Compose, the API's `DATABASE_URL` is generated from `POSTGRES_PASSWORD` and the internal database hostname.
+The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The database schema and starter catalog are initialized automatically on the first database creation. Existing installations must apply new SQL migrations manually; see the migration command below. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL` to its connection string (using the same database password), then run `npm install` and `npm run dev`. In Compose, the API's `DATABASE_URL` is generated from `POSTGRES_PASSWORD` and the internal database hostname.
 
 ## API
 
@@ -45,6 +45,16 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 - `POST /v1/admin/collectible-ids/assign` — requires `X-Admin-Key`; body: `{ "username": "demo", "number": "+888 8888" }`.
 - `GET /v1/admin/collectible-ids/:number/history` — requires `X-Admin-Key`; returns the assignment audit history.
 - `POST /v1/admin/gifts/grant` — requires `X-Admin-Key`; body: `{ "username": "demo", "giftCode": "silver-comet", "quantity": 1 }`
+
+## Database migrations
+
+For an existing Docker volume, apply migrations explicitly after updating the repository:
+
+```sh
+docker compose exec -T db psql -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 < db/migrations/002_ghostgram_stars.sql
+```
+
+The migration is safe to re-run. Back up the database before applying migrations to a real installation.
 
 ## Important
 
