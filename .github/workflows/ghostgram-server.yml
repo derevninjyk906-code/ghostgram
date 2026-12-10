@@ -1,0 +1,40 @@
+name: Ghostgram server checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "ghostgram-server/**"
+      - ".github/workflows/ghostgram-server.yml"
+  push:
+    branches:
+      - main
+      - "test/**"
+    paths:
+      - "ghostgram-server/**"
+      - ".github/workflows/ghostgram-server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test Ghostgram API helpers
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ghostgram-server
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ghostgram-server/package-lock.json
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run tests
+        run: npm test
