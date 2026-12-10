@@ -37,6 +37,7 @@ function fixture() {
       if (sql.includes("FROM premium_entitlements WHERE user_id = $1")) {
         return { rows: premiumExpiry ? [{ expiresAt: premiumExpiry }] : [] };
       }
+      if (sql.includes("UPDATE calls SET status = 'missed'")) return { rows: [], rowCount: 0 };
       if (sql.includes("SELECT id FROM calls WHERE status IN")) return { rows: [] };
       if (sql.includes("UPDATE calls SET status = 'accepted'")) {
         callStatus = "accepted";
