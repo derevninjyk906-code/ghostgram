@@ -273,16 +273,28 @@ export function createApp({ pool, env = process.env }) {
           await client.query("ROLLBACK");
           return res.status(404).json({ error: "user_not_found" });
         }
-        const existing = await client.query("SELECT owner_user_id FROM collectible_ids WHERE number = $1 FOR UPDATE", [number]);
-        if (existing.rows[0]?.owner_user_id && existing.rows[0].owner_user_id !== user.id) {
+        // Reserve atomically. The WHERE clause prevents a concurrent admin
+        // request from stealing a number after both requests observed it as free.
+        const reservation = await client.query(
+          `INSERT INTO collectible_ids (number, owner_user_id, assigned_at, assigned_by)
+           VALUES ($1, $2, NOW(), 'admin')
+           ON CONFLICT (number) DO UPDATE
+             SET owner_user_id = EXCLUDED.owner_user_id,
+                 assigned_at = NOW(),
+                 assigned_by = 'admin'
+             WHERE collectible_ids.owner_user_id IS NULL
+                OR collectible_ids.owner_user_id = EXCLUDED.owner_user_id
+           RETURNING number`,
+          [number, user.id]
+        );
+        if (!reservation.rows[0]) {
           await client.query("ROLLBACK");
           return res.status(409).json({ error: "number_already_assigned" });
         }
         await client.query(
-          `INSERT INTO collectible_ids (number, owner_user_id, assigned_at, assigned_by)
-           VALUES ($1, $2, NOW(), 'admin')
-           ON CONFLICT (number) DO UPDATE SET owner_user_id = EXCLUDED.owner_user_id, assigned_at = NOW(), assigned_by = 'admin'`,
-          [number, user.id]
+          `INSERT INTO collectible_id_assignments (number, owner_user_id, username_snapshot, assigned_by)
+           VALUES ($1, $2, $3, 'admin')`,
+          [number, user.id, user.username]
         );
         // A collectible ID is an additional login alias; it must not replace the
         // account's permanent +1/+44 virtual ID.
@@ -295,6 +307,25 @@ export function createApp({ pool, env = process.env }) {
       } finally {
         client.release();
       }
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/v1/admin/collectible-ids/:number/history", adminLimiter, requireAdmin, async (req, res, next) => {
+    try {
+      const number = String(req.params.number ?? "").trim();
+      if (!isCollectibleId(number)) return res.status(400).json({ error: "invalid_collectible_id" });
+      const result = await pool.query(
+        `SELECT number, owner_user_id AS "ownerUserId",
+                username_snapshot AS "username", assigned_by AS "assignedBy",
+                assigned_at AS "assignedAt"
+         FROM collectible_id_assignments
+         WHERE number = $1
+         ORDER BY assigned_at DESC, id DESC`,
+        [number]
+      );
+      res.json({ number, assignments: result.rows });
     } catch (error) {
       next(error);
     }
