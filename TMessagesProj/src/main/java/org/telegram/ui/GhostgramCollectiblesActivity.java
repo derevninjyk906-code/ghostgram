@@ -251,7 +251,15 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
                 { Color.rgb(12, 24, 45), Color.rgb(54, 91, 126), Color.rgb(190, 218, 230) },
                 { Color.rgb(34, 15, 58), Color.rgb(99, 49, 135), Color.rgb(225, 160, 235) },
                 { Color.rgb(20, 17, 35), Color.rgb(76, 51, 108), Color.rgb(204, 174, 245) },
-                { Color.rgb(48, 16, 20), Color.rgb(139, 54, 43), Color.rgb(255, 197, 108) }
+                { Color.rgb(48, 16, 20), Color.rgb(139, 54, 43), Color.rgb(255, 197, 108) },
+                { Color.rgb(8, 42, 62), Color.rgb(34, 120, 151), Color.rgb(166, 244, 255) },
+                { Color.rgb(9, 20, 36), Color.rgb(0, 130, 135), Color.rgb(82, 255, 214) },
+                { Color.rgb(13, 35, 54), Color.rgb(26, 122, 116), Color.rgb(170, 255, 208) },
+                { Color.rgb(18, 19, 28), Color.rgb(73, 78, 93), Color.rgb(201, 211, 226) },
+                { Color.rgb(12, 28, 72), Color.rgb(57, 91, 168), Color.rgb(180, 218, 255) },
+                { Color.rgb(35, 20, 65), Color.rgb(100, 54, 142), Color.rgb(244, 200, 255) },
+                { Color.rgb(66, 12, 22), Color.rgb(160, 35, 43), Color.rgb(255, 170, 104) },
+                { Color.rgb(8, 5, 23), Color.rgb(48, 25, 82), Color.rgb(190, 146, 255) }
         };
 
         NftArtworkView(Context context, String model, String backdrop, String symbol, String pattern, String title, String rarity) {
@@ -265,8 +273,14 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
             super.onDraw(canvas);
             canvas.save();
             canvas.scale(getWidth() / 320f, getHeight() / 330f);
-            int palette = backdrop.contains("silver") ? 0 : backdrop.contains("orchid") || backdrop.contains("violet") ? 1 :
-                    backdrop.contains("eclipse") || backdrop.contains("solar") ? 3 : 2;
+            int palette = backdrop.contains("silver") ? 0 :
+                    backdrop.contains("orchid") || backdrop.contains("violet") ? 1 :
+                    backdrop.contains("eclipse") || backdrop.contains("solar") ? 3 :
+                    backdrop.contains("glacier") || backdrop.contains("frost") ? 4 :
+                    backdrop.contains("neon") ? 5 : backdrop.contains("aurora") ? 6 :
+                    backdrop.contains("obsidian") ? 7 : backdrop.contains("celestial") ? 8 :
+                    backdrop.contains("starfall") ? 9 : backdrop.contains("crimson") ? 10 :
+                    backdrop.contains("void") ? 11 : 2;
             int[] colors = palettes[palette];
             card.set(8, 8, 312, 322);
             paint.setShader(new LinearGradient(0, 0, 320, 330, colors[0], colors[1], Shader.TileMode.CLAMP));
@@ -302,7 +316,8 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
         }
 
         private void drawEmblem(Canvas canvas, int accent) {
-            paint.setColor(accent); paint.setShadowLayer(18, 0, 6, accent);
+            paint.setColor(accent);
+            paint.setShadowLayer(18, 0, 6, accent);
             if (symbol.contains("crown") || model.contains("crown")) {
                 Path p = new Path(); p.moveTo(98, 165); p.lineTo(82, 105); p.lineTo(124, 132);
                 p.lineTo(160, 83); p.lineTo(196, 132); p.lineTo(238, 105); p.lineTo(222, 165); p.close();
@@ -313,19 +328,71 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
                     canvas.save(); canvas.rotate(i * 60, 160, 145);
                     canvas.drawOval(139, 76, 181, 151, paint); canvas.restore();
                 }
-                paint.setColor(Color.WHITE); canvas.drawCircle(160, 145, 15, paint); paint.clearShadowLayer();
+                paint.setColor(Color.WHITE); canvas.drawCircle(160, 145, 15, paint);
             } else if (symbol.contains("eclipse") || model.contains("eclipse")) {
-                canvas.drawCircle(160, 142, 57, paint); paint.clearShadowLayer();
+                canvas.drawCircle(160, 142, 57, paint);
                 paint.setColor(palettes[3][0]); canvas.drawCircle(183, 124, 49, paint);
                 paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(4); paint.setColor(Color.WHITE);
                 canvas.drawCircle(160, 142, 68, paint); paint.setStyle(Paint.Style.FILL);
+            } else if (symbol.contains("fox") || model.contains("fox")) {
+                Path ears = new Path(); ears.moveTo(112, 124); ears.lineTo(120, 76); ears.lineTo(151, 105);
+                ears.lineTo(169, 105); ears.lineTo(200, 76); ears.lineTo(208, 124); ears.close();
+                canvas.drawPath(ears, paint);
+                canvas.drawOval(111, 105, 209, 205, paint);
+                paint.setColor(Color.WHITE); canvas.drawOval(139, 151, 181, 194, paint);
+                paint.setColor(Color.rgb(25, 25, 35)); canvas.drawCircle(143, 145, 5, paint); canvas.drawCircle(177, 145, 5, paint);
+            } else if (symbol.contains("dragon") || model.contains("dragon")) {
+                Path dragon = new Path(); dragon.moveTo(95, 183); dragon.cubicTo(64, 112, 132, 72, 180, 105);
+                dragon.cubicTo(231, 139, 205, 198, 155, 190); dragon.cubicTo(119, 184, 116, 151, 146, 142);
+                dragon.cubicTo(170, 135, 184, 153, 170, 165);
+                canvas.drawPath(dragon, paint);
+                Path horn = new Path(); horn.moveTo(150, 112); horn.lineTo(139, 76); horn.lineTo(168, 102); horn.close();
+                canvas.drawPath(horn, paint);
+                paint.setColor(Color.WHITE); canvas.drawCircle(178, 126, 4, paint);
+            } else if (symbol.contains("phoenix") || model.contains("phoenix")) {
+                Path wings = new Path(); wings.moveTo(160, 194); wings.cubicTo(108, 175, 75, 120, 58, 84);
+                wings.cubicTo(112, 102, 137, 124, 160, 153); wings.cubicTo(183, 124, 208, 102, 262, 84);
+                wings.cubicTo(245, 120, 212, 175, 160, 194); wings.close();
+                canvas.drawPath(wings, paint);
+                paint.setColor(Color.WHITE); canvas.drawOval(151, 118, 169, 220, paint);
+                canvas.drawCircle(160, 111, 12, paint);
+            } else if (symbol.contains("compass") || model.contains("compass") || symbol.contains("star")) {
+                Path star = new Path();
+                for (int i = 0; i < 16; i++) {
+                    double angle = -Math.PI / 2 + i * Math.PI / 8;
+                    float radius = i % 2 == 0 ? 72 : 27;
+                    float x = 160 + (float) Math.cos(angle) * radius;
+                    float y = 142 + (float) Math.sin(angle) * radius;
+                    if (i == 0) star.moveTo(x, y); else star.lineTo(x, y);
+                }
+                star.close(); canvas.drawPath(star, paint);
+                paint.setColor(Color.WHITE); canvas.drawCircle(160, 142, 10, paint);
+            } else if (symbol.contains("engine") || model.contains("engine")) {
+                paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(12);
+                canvas.drawCircle(160, 142, 61, paint); canvas.drawCircle(160, 142, 31, paint);
+                for (int i = 0; i < 8; i++) {
+                    canvas.save(); canvas.rotate(i * 45, 160, 142);
+                    canvas.drawRoundRect(153, 64, 167, 91, 5, 5, paint); canvas.restore();
+                }
+                paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE); canvas.drawCircle(160, 142, 9, paint);
+            } else if (symbol.contains("ice") || model.contains("ice")) {
+                Path crystal = new Path(); crystal.moveTo(160, 70); crystal.lineTo(218, 142);
+                crystal.lineTo(160, 214); crystal.lineTo(102, 142); crystal.close(); canvas.drawPath(crystal, paint);
+                paint.setColor(Color.WHITE); canvas.drawLine(160, 70, 160, 214, paint);
+                canvas.drawLine(102, 142, 218, 142, paint);
+            } else if (symbol.contains("neon") || model.contains("neon")) {
+                canvas.drawOval(102, 83, 218, 202, paint);
+                paint.setColor(palettes[5][0]); canvas.drawOval(119, 103, 201, 185, paint);
+                paint.setColor(Color.WHITE); canvas.drawRoundRect(130, 133, 149, 142, 4, 4, paint);
+                canvas.drawRoundRect(171, 133, 190, 142, 4, 4, paint);
             } else {
-                canvas.drawCircle(160, 142, 58, paint); paint.clearShadowLayer();
+                canvas.drawCircle(160, 142, 58, paint);
                 paint.setColor(palettes[0][0]); canvas.drawCircle(160, 142, 42, paint);
                 paint.setColor(Color.WHITE); paint.setTextSize(52); paint.setTypeface(Typeface.DEFAULT_BOLD);
                 paint.setTextAlign(Paint.Align.CENTER); canvas.drawText("G", 160, 160, paint);
             }
             paint.clearShadowLayer();
+            paint.setStyle(Paint.Style.FILL);
         }
     }
 
