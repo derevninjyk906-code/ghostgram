@@ -34,6 +34,10 @@ function fixture() {
         return { rows: existed ? [{ user_id: caller.id }] : [], rowCount: existed ? 1 : 0 };
       }
       if (sql.includes("SELECT id FROM calls WHERE status IN")) return { rows: [] };
+      if (sql.includes("UPDATE calls SET status = 'accepted'")) {
+        callStatus = "accepted";
+        return { rows: [{ id: callId, status: callStatus, answeredAt: "2026-12-10T00:00:00.000Z" }] };
+      }
       if (sql.includes("INSERT INTO calls")) {
         return { rows: [{ id: callId, mediaType: params[2], status: "ringing", createdAt: "2026-12-10T00:00:00.000Z" }] };
       }
