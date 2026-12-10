@@ -58,3 +58,5 @@ jobs:
         run: test "$(psql -h localhost -U ghostgram -d ghostgram -Atc 'SELECT COUNT(*) FROM gifts')" = "4"
       - name: Run tests
         run: npm test
+      - name: Build API container image
+        run: docker build -t ghostgram-api:test .
