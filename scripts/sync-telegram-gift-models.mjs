@@ -8,6 +8,7 @@
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 
 const API = "https://api.changes.tg";
 const OUTPUT = path.resolve("TMessagesProj/src/main/assets/ghostgram/gifts/models");
@@ -50,6 +51,14 @@ async function downloadTgs(documentId, destination) {
   if (bytes.length < 32 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
     throw new Error(`Document ${documentId} is not a valid gzip-compressed TGS file`);
   }
+  try {
+    const animation = JSON.parse(gunzipSync(bytes).toString("utf8"));
+    if (!animation || typeof animation !== "object" || !Array.isArray(animation.layers) || typeof animation.v !== "string") {
+      throw new Error("Missing required Lottie animation fields");
+    }
+  } catch (error) {
+    throw new Error(`Document ${documentId} contains invalid TGS data: ${error.message}`);
+  }
   await writeFile(destination, bytes);
   return bytes.length;
 }
@@ -75,10 +84,17 @@ for (const giftSlug of GIFT_SLUGS) {
   const savedModels = [];
 
   for (const model of list) {
-    const documentId = model.documentId;
-    if (documentId === undefined || documentId === null || String(documentId) === "") continue;
-    const modelName = model.name ?? model.telegramName ?? String(documentId);
-    const fileName = `${safeName(modelName)}-${String(documentId)}.tgs`;
+    if (!model || typeof model !== "object") {
+      throw new Error(`Invalid model entry in ${giftSlug}`);
+    }
+    const documentId = String(model.documentId ?? "");
+    // Telegram document IDs are decimal integers. Validate before using the
+    // value in a local path so untrusted API data cannot escape the asset folder.
+    if (!/^\\d{1,30}$/.test(documentId)) {
+      throw new Error(`Invalid documentId in ${giftSlug}: ${documentId || "(missing)"}`);
+    }
+    const modelName = String(model.name ?? model.telegramName ?? documentId);
+    const fileName = `${safeName(modelName)}-${documentId}.tgs`;
     const destination = path.join(giftDir, fileName);
     const bytes = await downloadTgs(documentId, destination);
     total += bytes;
