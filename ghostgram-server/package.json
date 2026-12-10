@@ -1,0 +1,21 @@
+{
+  "name": "ghostgram-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Independent Ghostgram API for accounts, virtual IDs and collectible gifts",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "bcryptjs": "2.4.3",
+    "express": "4.21.2",
+    "express-rate-limit": "7.5.0",
+    "helmet": "8.0.0",
+    "jsonwebtoken": "9.0.2",
+    "pg": "8.13.1"
+  }
+}
