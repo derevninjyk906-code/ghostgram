@@ -633,6 +633,7 @@ export function createApp({ pool, env = process.env }) {
 
   const callIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const callLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
+  const expireRingingCalls = () => pool.query("UPDATE calls SET status = 'missed', ended_at = NOW() WHERE status = 'ringing' AND created_at < NOW() - INTERVAL '60 seconds'");
 
   app.post("/v1/calls", requireAuth, callLimiter, async (req, res, next) => {
     const recipientKey = String(req.body?.recipient ?? req.body?.username ?? "").trim().toLowerCase();
@@ -642,6 +643,7 @@ export function createApp({ pool, env = process.env }) {
       return res.status(400).json({ error: "invalid_call_request" });
     }
     try {
+      await expireRingingCalls();
       const recipientResult = await pool.query(
         "SELECT id, username FROM users WHERE lower(username) = $1 OR lower(ghostgram_id) = $1 LIMIT 1",
         [recipientKey]
@@ -668,6 +670,7 @@ export function createApp({ pool, env = process.env }) {
 
   app.get("/v1/calls/active", requireAuth, async (req, res, next) => {
     try {
+      await expireRingingCalls();
       const result = await pool.query(
         `SELECT c.id, c.media_type AS "mediaType", c.status,
                 c.caller_user_id AS "callerUserId", c.callee_user_id AS "calleeUserId",
