@@ -58,6 +58,7 @@ public class ServerSelectFragment extends BaseFragment {
     private static final int TYPE_SERVER  = 1;
     private static final int TYPE_ADD     = 2;
     private static final int TYPE_SPACER  = 3;
+    private static final int TYPE_GHOSTGRAM = 4;
 
     private static final int[] AVATAR_COLORS = {
         0xFFE53935, 0xFFE64A19, 0xFF43A047,
