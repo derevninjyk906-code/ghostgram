@@ -1,4 +1,5 @@
 import pg from "pg";
+import { readFile } from "node:fs/promises";
 import { createApp } from "./app.js";
 
 const { Pool } = pg;
@@ -11,6 +12,13 @@ const pool = new Pool({
   connectionString: databaseUrl,
   ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : false
 });
+
+// Apply idempotent schema and migrations before accepting traffic. This makes
+// fresh hosted Postgres instances self-initializing without a shell/SSH step.
+const schema = await readFile(new URL("../db/schema.sql", import.meta.url), "utf8");
+const starsMigration = await readFile(new URL("../db/migrations/002_ghostgram_stars.sql", import.meta.url), "utf8");
+await pool.query(schema);
+await pool.query(starsMigration);
 
 const app = createApp({ pool });
 const server = app.listen(port, "0.0.0.0", () => {
