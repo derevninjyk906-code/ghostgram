@@ -6,12 +6,12 @@ This is the first independent backend slice for Ghostgram. It is separate from T
 
 - Account registration with username and password.
 - Login by username **or Ghostgram virtual ID** plus password.
-- Automatically assigned internal virtual IDs in the `+1 1234 5678` display format.
+- Automatically assigned internal virtual IDs in either the `+1 1234 5678` or `+44 1234 5678` display format.
 - Admin-only assignment of collectible IDs such as `+888 8888`.
 - Original Ghostgram gift catalog and per-user gift inventory.
 - Admin-only gift grants for development/testing.
 
-Ghostgram IDs are identifiers inside this app only. They are **not telephone numbers** and cannot receive calls or SMS. The `+888` namespace is reserved for collectible IDs assigned by an authorized administrator.
+Ghostgram IDs are identifiers inside this app only. They are **not telephone numbers** and cannot receive calls or SMS. The `+888` namespace is reserved for collectible IDs assigned by an authorized administrator. The `+1` and `+44` prefixes are visual namespaces and do not route to telephone networks.
 
 ## Run locally
 
@@ -28,7 +28,7 @@ The API listens on port 8080 by default. Check `GET /health`.
 ## API
 
 - `POST /v1/auth/register` — `{ "username": "demo", "password": "a-long-password" }`
-- `POST /v1/auth/login` — `{ "login": "demo" | "+888 8888", "password": "..." }`
+- `POST /v1/auth/login` — `{ "login": "demo" | "+1 1234 5678" | "+44 1234 5678" | "+888 8888", "password": "..." }`
 - `GET /v1/me` — requires `Authorization: Bearer <token>`
 - `GET /v1/gifts/catalog`
 - `GET /v1/me/gifts` — requires a bearer token
