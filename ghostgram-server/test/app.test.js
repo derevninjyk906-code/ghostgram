@@ -202,3 +202,110 @@ test("NFT mint endpoint requires administrator authorization", async t => {
   });
   assert.equal(response.status, 403);
 });
+
+
+import jwt from "jsonwebtoken";
+
+function createStarsTestServer() {
+  const calls = [];
+  let balance = 0;
+  const user = { id: "user-stars", username: "demo", ghostgram_id: "+1 1234 5678", created_at: "2026-12-10T00:00:00.000Z" };
+  const pool = {
+    query: async (sql, params = []) => {
+      calls.push({ scope: "pool", sql, params });
+      if (sql.includes("FROM users WHERE id")) return { rows: [user] };
+      if (sql.includes("INSERT INTO star_wallets")) return { rows: [] };
+      if (sql.includes("SELECT balance, updated_at")) return { rows: [{ balance: String(balance), updatedAt: "2026-12-10T00:00:00.000Z" }] };
+      throw new Error("Unexpected pool query: " + sql);
+    },
+    connect: async () => ({
+      query: async (sql, params = []) => {
+        calls.push({ scope: "client", sql, params });
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("FROM users WHERE username")) return { rows: [user] };
+        if (sql.includes("INSERT INTO star_wallets")) {
+          balance += Number(params[1]);
+          return { rows: [{ balance: String(balance) }] };
+        }
+        if (sql.includes("INSERT INTO star_transactions")) return { rows: [] };
+        throw new Error("Unexpected client query: " + sql);
+      },
+      release: () => calls.push({ scope: "client", sql: "RELEASE" })
+    })
+  };
+  const env = {
+    JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+    ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+  };
+  const app = createApp({ pool, env });
+  const server = app.listen(0);
+  return {
+    calls,
+    server,
+    url: new Promise(resolve => server.once("listening", () => resolve("http://127.0.0.1:" + server.address().port))),
+    token: jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: "5m", issuer: "ghostgram" })
+  };
+}
+
+test("Stars balance requires authentication and returns a safe integer", async t => {
+  const fixture = createStarsTestServer();
+  t.after(() => fixture.server.close());
+  const url = await fixture.url;
+  const denied = await fetch(url + "/v1/me/stars");
+  assert.equal(denied.status, 401);
+  const response = await fetch(url + "/v1/me/stars", {
+    headers: { authorization: "Bearer " + fixture.token }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    currency: "GHOSTGRAM_STARS",
+    balance: 0,
+    updatedAt: "2026-12-10T00:00:00.000Z"
+  });
+});
+
+test("Stars grants are admin-only and write balance plus ledger in one transaction", async t => {
+  const fixture = createStarsTestServer();
+  t.after(() => fixture.server.close());
+  const url = await fixture.url;
+  const denied = await fetch(url + "/v1/admin/stars/grant", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "demo", amount: 25 })
+  });
+  assert.equal(denied.status, 403);
+  const response = await fetch(url + "/v1/admin/stars/grant", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-admin-key": "test-admin-key-that-is-at-least-32-chars"
+    },
+    body: JSON.stringify({ username: "demo", amount: 25, description: "Test bonus" })
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), {
+    granted: 25,
+    currency: "GHOSTGRAM_STARS",
+    username: "demo",
+    balance: 25
+  });
+  const sql = fixture.calls.filter(call => call.scope === "client").map(call => call.sql);
+  assert.ok(sql.indexOf("BEGIN") < sql.findIndex(value => value.includes("INSERT INTO star_wallets")));
+  assert.ok(sql.findIndex(value => value.includes("INSERT INTO star_wallets")) < sql.findIndex(value => value.includes("INSERT INTO star_transactions")));
+  assert.ok(sql.indexOf("COMMIT") > sql.findIndex(value => value.includes("INSERT INTO star_transactions")));
+});
+
+test("Stars grant rejects invalid amounts without opening a transaction", async t => {
+  const fixture = createStarsTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/admin/stars/grant", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-admin-key": "test-admin-key-that-is-at-least-32-chars"
+    },
+    body: JSON.stringify({ username: "demo", amount: -1 })
+  });
+  assert.equal(response.status, 400);
+  assert.equal(fixture.calls.some(call => call.sql === "BEGIN"), false);
+});
