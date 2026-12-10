@@ -241,7 +241,7 @@ export function createApp({ pool, env = process.env }) {
 
       const granted = [];
       for (let index = 0; index < quantity; index++) {
-        const serial = await pool.query("SELECT COALESCE(MAX(serial_number), 0) + 1 AS next FROM user_gifts WHERE gift_id = $1", [giftResult.rows[0].id]);
+        const serial = await pool.query("SELECT nextval('ghostgram_gift_serial_seq') AS next");
         const inserted = await pool.query(
           "INSERT INTO user_gifts (owner_user_id, gift_id, serial_number) VALUES ($1, $2, $3) RETURNING id, serial_number",
           [userResult.rows[0].id, giftResult.rows[0].id, serial.rows[0].next]
