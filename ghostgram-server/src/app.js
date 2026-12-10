@@ -1058,6 +1058,93 @@ export function createApp({ pool, env = process.env }) {
     }
   });
 
+  // Mint every active NFT collection in one atomic operation.
+  app.post("/v1/admin/nfts/mint-all", adminLimiter, requireAdmin, async (req, res, next) => {
+    const username = String(req.body?.username ?? "").trim().toLowerCase();
+    const quantity = req.body?.quantityPerCollection ?? 1;
+    const expectedCollectionCount = req.body?.expectedCollectionCount;
+    if (!/^[a-z0-9_]{3,32}$/.test(username) ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 20 ||
+        !Number.isInteger(expectedCollectionCount) || expectedCollectionCount < 1 || expectedCollectionCount > 100) {
+      return res.status(400).json({ error: "invalid_bulk_mint" });
+    }
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const userResult = await client.query("SELECT id, username FROM users WHERE username = $1 FOR UPDATE", [username]);
+      const user = userResult.rows[0];
+      if (!user) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "user_not_found" });
+      }
+      const collectionsResult = await client.query(
+        `SELECT id, slug, title, rarity, max_supply AS "maxSupply",
+                model_key AS "modelKey", backdrop_key AS "backdropKey",
+                symbol_key AS "symbolKey", pattern_key AS "patternKey", traits
+         FROM nft_collections ORDER BY slug FOR UPDATE`
+      );
+      const collections = collectionsResult.rows;
+      if (collections.length !== expectedCollectionCount) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "collection_catalog_changed", expected: expectedCollectionCount, actual: collections.length });
+      }
+      const minted = [];
+      for (const collection of collections) {
+        const countResult = await client.query(
+          'SELECT COUNT(*)::int AS count, COALESCE(MAX(token_number), 0)::int AS "maxTokenNumber" FROM nft_items WHERE collection_id = $1',
+          [collection.id]
+        );
+        const mintedCount = countResult.rows[0].count;
+        const maxTokenNumber = countResult.rows[0].maxTokenNumber;
+        if (collection.maxSupply !== null && mintedCount + quantity > collection.maxSupply) {
+          await client.query("ROLLBACK");
+          return res.status(409).json({
+            error: "collection_supply_exceeded",
+            collection: collection.slug,
+            remaining: Math.max(0, collection.maxSupply - mintedCount)
+          });
+        }
+        for (let index = 0; index < quantity; index++) {
+          const tokenNumber = maxTokenNumber + index + 1;
+          const metadata = {
+            modelKey: collection.modelKey,
+            backdropKey: collection.backdropKey,
+            symbolKey: collection.symbolKey,
+            patternKey: collection.patternKey,
+            attributes: collection.traits || [],
+            edition: tokenNumber
+          };
+          const inserted = await client.query(
+            `INSERT INTO nft_items (collection_id, token_number, owner_user_id, minted_by, metadata)
+             VALUES ($1, $2, $3, 'admin', $4::jsonb)
+             RETURNING id, token_number AS "tokenNumber", metadata`,
+            [collection.id, tokenNumber, user.id, JSON.stringify(metadata)]
+          );
+          minted.push({
+            ...inserted.rows[0],
+            collectionSlug: collection.slug,
+            collectionTitle: collection.title,
+            rarity: collection.rarity
+          });
+        }
+      }
+      await client.query("COMMIT");
+      res.status(201).json({
+        owner: user.username,
+        collectionsGranted: collections.length,
+        quantityPerCollection: quantity,
+        totalMinted: minted.length,
+        minted
+      });
+    } catch (error) {
+      if (client) { try { await client.query("ROLLBACK"); } catch {} }
+      next(error);
+    } finally {
+      client?.release();
+    }
+  });
+
   app.post("/v1/admin/gifts/grant", adminLimiter, requireAdmin, async (req, res, next) => {
     const username = String(req.body?.username ?? "").trim().toLowerCase();
     const giftCode = String(req.body?.giftCode ?? "").trim();
