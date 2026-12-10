@@ -1,0 +1,54 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE SEQUENCE IF NOT EXISTS ghostgram_virtual_id_seq
+    START WITH 10000000
+    MINVALUE 10000000
+    MAXVALUE 99999999
+    NO CYCLE;
+
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(32) NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    ghostgram_id VARCHAR(24) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS collectible_ids (
+    number VARCHAR(24) PRIMARY KEY,
+    owner_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    assigned_at TIMESTAMPTZ,
+    assigned_by VARCHAR(64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT collectible_id_format CHECK (number ~ '^\\+888 [0-9]{4,8}$')
+);
+
+CREATE TABLE IF NOT EXISTS gifts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code VARCHAR(48) NOT NULL UNIQUE,
+    title VARCHAR(80) NOT NULL,
+    description VARCHAR(240) NOT NULL DEFAULT '',
+    rarity VARCHAR(16) NOT NULL CHECK (rarity IN ('common', 'rare', 'epic', 'legendary')),
+    image_key VARCHAR(80) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_gifts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    gift_id UUID NOT NULL REFERENCES gifts(id),
+    serial_number BIGINT NOT NULL,
+    acquired_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    source VARCHAR(24) NOT NULL DEFAULT 'admin_grant',
+    UNIQUE (gift_id, serial_number)
+);
+
+CREATE INDEX IF NOT EXISTS user_gifts_owner_idx ON user_gifts(owner_user_id, acquired_at DESC);
+
+INSERT INTO gifts (code, title, description, rarity, image_key) VALUES
+    ('silver-comet', 'Silver Comet', 'A bright trail across the Ghostgram night.', 'common', 'silver-comet'),
+    ('moon-orchid', 'Moon Orchid', 'A quiet bloom with a pearlescent glow.', 'rare', 'moon-orchid'),
+    ('phantom-crown', 'Phantom Crown', 'A rare emblem from the hidden collection.', 'epic', 'phantom-crown'),
+    ('eclipse-heart', 'Eclipse Heart', 'A one-of-a-kind symbol of the eclipse.', 'legendary', 'eclipse-heart')
+ON CONFLICT (code) DO NOTHING;
