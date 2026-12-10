@@ -526,3 +526,91 @@ test("chat inbox requires a valid Ghostgram session", async t => {
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "unauthorized" });
 });
+
+
+function createGiftCraftServer({ available = 3 } = {}) {
+  const calls = [];
+  const user = { id: "user-craft", username: "crafter", ghostgram_id: "+1 1234 5678", created_at: "2026-12-10T00:00:00.000Z" };
+  const materials = Array.from({ length: available }, (_, index) => ({ id: "gift-" + (index + 1), gift_id: "common-gift" }));
+  const pool = {
+    query: async (sql, params = []) => {
+      calls.push({ scope: "pool", sql, params });
+      if (sql.includes("FROM users WHERE id")) return { rows: [user] };
+      throw new Error("Unexpected pool query: " + sql);
+    },
+    connect: async () => ({
+      query: async (sql, params = []) => {
+        calls.push({ scope: "client", sql, params });
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("FROM user_gifts ug")) return { rows: materials.slice(0, 3) };
+        if (sql.includes("FROM gifts WHERE rarity")) return { rows: [{ id: "rare-gift", code: "moon-orchid", title: "Moon Orchid", rarity: "rare", imageKey: "moon-orchid" }] };
+        if (sql.includes("DELETE FROM user_gifts")) return { rows: materials.slice(0, 3).map(row => ({ id: row.id })) };
+        if (sql.includes("nextval('ghostgram_gift_serial_seq')")) return { rows: [{ next: 501 }] };
+        if (sql.includes("INSERT INTO user_gifts")) return { rows: [{ id: "crafted-gift", serialNumber: "501" }] };
+        if (sql.includes("INSERT INTO gift_crafts")) return { rows: [] };
+        throw new Error("Unexpected client query: " + sql);
+      },
+      release: () => calls.push({ scope: "client", sql: "RELEASE" })
+    })
+  };
+  const env = {
+    JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+    ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+  };
+  const app = createApp({ pool, env });
+  const server = app.listen(0);
+  return {
+    calls,
+    server,
+    url: new Promise(resolve => server.once("listening", () => resolve("http://127.0.0.1:" + server.address().port))),
+    token: jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: "5m", issuer: "ghostgram" })
+  };
+}
+
+test("gift crafting consumes three common gifts and creates one next-rarity gift atomically", async t => {
+  const fixture = createGiftCraftServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/me/gifts/craft", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + fixture.token },
+    body: JSON.stringify({ rarity: "common" })
+  });
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.consumed, 3);
+  assert.equal(body.fromRarity, "common");
+  assert.equal(body.toRarity, "rare");
+  assert.equal(body.crafted.title, "Moon Orchid");
+  assert.equal(fixture.calls.some(call => call.sql.includes("DELETE FROM user_gifts")), true);
+  assert.equal(fixture.calls.some(call => call.sql.includes("INSERT INTO gift_crafts")), true);
+  assert.equal(fixture.calls.some(call => call.sql === "COMMIT"), true);
+});
+
+test("gift crafting refuses insufficient materials without consuming anything", async t => {
+  const fixture = createGiftCraftServer({ available: 2 });
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/me/gifts/craft", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + fixture.token },
+    body: JSON.stringify({ rarity: "common" })
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: "insufficient_gifts", required: 3, available: 2, rarity: "common"
+  });
+  assert.equal(fixture.calls.some(call => call.sql.includes("DELETE FROM user_gifts")), false);
+});
+
+test("gift crafting rejects legendary and unknown rarity recipes", async t => {
+  const fixture = createGiftCraftServer();
+  t.after(() => fixture.server.close());
+  for (const rarity of ["legendary", "mythic", ""]) {
+    const response = await fetch((await fixture.url) + "/v1/me/gifts/craft", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + fixture.token },
+      body: JSON.stringify({ rarity })
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(fixture.calls.some(call => call.sql.includes("DELETE FROM user_gifts")), false);
+});
