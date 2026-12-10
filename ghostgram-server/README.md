@@ -32,6 +32,8 @@ The API listens on port 8080 by default. Check `GET /health`.
 - `GET /v1/me` — requires `Authorization: Bearer <token>`
 - `GET /v1/gifts/catalog`
 - `GET /v1/me/gifts` — requires a bearer token
+- `GET /v1/me/collectible-ids` — lists collectible IDs owned by the signed-in account
+- `POST /v1/me/gifts/:instanceId/transfer` — transfers an owned gift to another username; requires a bearer token; body: `{ "username": "friend" }`
 - `POST /v1/admin/collectible-ids/assign` — requires `X-Admin-Key`; body: `{ "username": "demo", "number": "+888 8888" }`
 - `POST /v1/admin/gifts/grant` — requires `X-Admin-Key`; body: `{ "username": "demo", "giftCode": "silver-comet", "quantity": 1 }`
 
