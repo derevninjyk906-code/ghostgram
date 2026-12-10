@@ -67,6 +67,8 @@ public class GhostgramAccountActivity extends UniversalFragment {
             items.add(UItem.asButton(4, "Refresh account and Stars balance"));
             items.add(UItem.asButton(9, "Open Ghostgram Chats"));
             items.add(UItem.asButton(10, "Ghostgram Premium"));
+            items.add(UItem.asButton(11, "Open collectible gift gallery"));
+            items.add(UItem.asButton(12, "Ghostgram administration"));
             items.add(UItem.asButton(5, "Sign out on this device"));
         } else {
             items.add(UItem.asButton(2, "Create Ghostgram account"));
@@ -90,9 +92,14 @@ public class GhostgramAccountActivity extends UniversalFragment {
             presentFragment(new GhostgramChatsActivity());
         } else if (item.id == 10) {
             presentFragment(new GhostgramPremiumActivity());
+        } else if (item.id == 11) {
+            presentFragment(new GhostgramGiftGalleryActivity());
+        } else if (item.id == 12) {
+            presentFragment(new GhostgramAdminActivity());
         } else if (item.id == 5) {
             preferences().edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID).apply();
-            showMessage("Signed out", "The Ghostgram session was removed from this device. Open this page again to sign in.");
+            if (listView != null) listView.adapter.update(true);
+            showMessage("Signed out", "The Ghostgram session was removed from this device.");
         }
     }
 
@@ -217,6 +224,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
             AndroidUtilities.runOnUIThread(() -> {
                 try { progress.dismiss(); } catch (Exception ignore) {}
                 if (getParentActivity() != null) {
+                    if (completed && listView != null) listView.adapter.update(true);
                     showMessage(completed ? "Welcome to Ghostgram" : "Sign-in failed", result);
                 }
             });
