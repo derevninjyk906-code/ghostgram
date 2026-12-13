@@ -65,8 +65,7 @@ public class GhostgramPremiumActivity extends UniversalFragment {
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
 
     private String baseUrl() {
-        return ApplicationLoader.applicationContext.getSharedPreferences(SERVER_PREFS, Context.MODE_PRIVATE)
-                .getString("base_url", "").trim();
+        return GhostgramApiConfig.getBaseUrl();
     }
 
     private void refreshStatus() {
