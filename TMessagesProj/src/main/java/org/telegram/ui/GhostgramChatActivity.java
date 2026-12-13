@@ -87,7 +87,7 @@ public class GhostgramChatActivity extends UniversalFragment {
         items.add(UItem.asButton(2, loading ? "Updating…" : "Refresh messages"));
         if (hasMoreMessages) items.add(UItem.asButton(5, loadingOlder ? "Loading older messages…" : "Load older messages"));
         items.add(UItem.asButton(4, "Start audio call"));
-        items.add(UItem.asButton(6, "Block @" + username));
+        items.add(UItem.asButton(6, "Block / unblock @" + username));
         items.add(UItem.asButton(7, "Read receipts settings"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Conversation"));
@@ -457,13 +457,19 @@ public class GhostgramChatActivity extends UniversalFragment {
     private void confirmBlock() {
         Context context = getParentActivity();
         if (context == null) return;
-        new AlertDialog.Builder(context, getResourceProvider())
-                .setTitle("Block @" + username + "?")
-                .setMessage("This prevents messages from being sent in this conversation. You can unblock later.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Block", (dialog, which) ->
-                        request("POST", "/v1/users/" + username + "/block", null, response -> showError("User blocked.")))
-                .show();
+        request("GET", "/v1/users/" + username + "/block", null, status -> {
+            boolean blocked = status.optBoolean("blocked", false);
+            new AlertDialog.Builder(context, getResourceProvider())
+                    .setTitle((blocked ? "Unblock @" : "Block @") + username + "?")
+                    .setMessage(blocked
+                            ? "This will allow messages from this account again."
+                            : "This prevents messages from being sent in this conversation.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(blocked ? "Unblock" : "Block", (dialog, which) ->
+                            request(blocked ? "DELETE" : "POST", "/v1/users/" + username + "/block", null,
+                                    response -> showError(blocked ? "User unblocked." : "User blocked.")))
+                    .show();
+        });
     }
 
     private void showError(String message) {
