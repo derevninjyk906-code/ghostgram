@@ -75,9 +75,27 @@ async function applyMigrations() {
     await client.query("SELECT pg_advisory_lock($1)", [7241902601]);
     lockAcquired = true;
     await client.query("BEGIN");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ghostgram_schema_migrations (
+        filename TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
     for (const file of migrationFiles) {
+      const applied = await client.query(
+        "SELECT 1 FROM ghostgram_schema_migrations WHERE filename = $1",
+        [file]
+      );
+      if (applied.rows[0]) {
+        console.log(`Database migration already applied: ${file}`);
+        continue;
+      }
       const sql = await readFile(new URL(file, import.meta.url), "utf8");
       await client.query(sql);
+      await client.query(
+        "INSERT INTO ghostgram_schema_migrations (filename) VALUES ($1)",
+        [file]
+      );
       console.log(`Database migration applied: ${file}`);
     }
     await client.query("COMMIT");
