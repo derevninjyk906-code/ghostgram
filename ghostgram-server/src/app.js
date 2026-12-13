@@ -488,6 +488,11 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
            AND (origin.user_low = $4 OR origin.user_high = $4)
            AND (target.user_low = $4 OR target.user_high = $4)
            AND source.deleted_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_user_id = $4 AND b.blocked_user_id = CASE WHEN target.user_low = $4 THEN target.user_high ELSE target.user_low END)
+                OR (b.blocked_user_id = $4 AND b.blocker_user_id = CASE WHEN target.user_low = $4 THEN target.user_high ELSE target.user_low END)
+           )
          RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt",
                    forwarded_from_message_id AS "forwardedFromMessageId"`,
         [messageId, chatId, targetChatId, req.user.id]
