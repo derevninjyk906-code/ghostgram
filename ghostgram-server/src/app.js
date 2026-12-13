@@ -39,6 +39,9 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
 
   const app = express();
   app.disable("x-powered-by");
+  // Render terminates TLS and forwards the original client address through one proxy hop.
+  // This keeps per-IP rate limits meaningful without trusting arbitrary client-supplied chains.
+  app.set("trust proxy", 1);
   app.use(helmet());
   app.use(express.json({ limit: "32kb" }));
 
@@ -49,7 +52,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
         res.setHeader("Access-Control-Allow-Origin", env.CORS_ORIGIN);
         res.setHeader("Vary", "Origin");
         res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Key");
-        res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
       }
       if (req.method === "OPTIONS") return res.sendStatus(204);
       next();
@@ -561,21 +564,6 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       );
       if (!result.rows[0]) return res.status(404).json({ error: "user_not_found" });
       res.json({ blocked: result.rows[0].blocked === true });
-    } catch (error) { next(error); }
-  });
-
-  app.get("/v1/users/:username/block", requireAuth, async (req, res, next) => {
-    const username = String(req.params.username ?? "").trim().toLowerCase();
-    if (!/^[a-z0-9_]{3,32}$/.test(username)) return res.status(400).json({ error: "invalid_username" });
-    try {
-      const result = await pool.query(
-        `SELECT EXISTS (
-           SELECT 1 FROM user_blocks b JOIN users u ON u.id = b.blocked_user_id
-           WHERE b.blocker_user_id = $1 AND u.username = $2
-         ) AS blocked`,
-        [req.user.id, username]
-      );
-      res.json({ blocked: result.rows[0]?.blocked === true });
     } catch (error) { next(error); }
   });
 
@@ -1551,6 +1539,9 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       client?.release();
     }
   });
+
+  // Keep unknown API paths machine-readable instead of returning Express' HTML 404 page.
+  app.use((_req, res) => res.status(404).json({ error: "not_found" }));
 
   app.use((error, _req, res, _next) => {
     // Keep internal database details out of API responses while preserving
