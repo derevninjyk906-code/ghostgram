@@ -72,8 +72,7 @@ public class GhostgramAdminActivity extends UniversalFragment {
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
 
     private String baseUrl() {
-        return ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
-                .getString("base_url", "").trim();
+        return GhostgramApiConfig.getBaseUrl();
     }
 
     private EditText field(Context context, LinearLayout form, String hint, int inputType) {
