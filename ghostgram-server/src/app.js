@@ -405,6 +405,29 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
     } catch (error) { next(error); }
   });
 
+  // POST alias for Android HttpURLConnection clients that cannot issue PATCH.
+  app.post("/v1/chats/:chatId/messages/:messageId/edit", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId)) {
+      return res.status(400).json({ error: "invalid_message_id" });
+    }
+    if (!body || body.length > 4000) return res.status(400).json({ error: "invalid_message" });
+    try {
+      const result = await pool.query(
+        `UPDATE messages SET body = $1, edited_at = NOW()
+         WHERE id = $2 AND conversation_id = $3 AND sender_user_id = $4
+           AND deleted_at IS NULL AND created_at >= NOW() - INTERVAL '48 hours'
+         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt",
+                   edited_at AS "editedAt", read_at AS "readAt"`,
+        [body, messageId, chatId, req.user.id]
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: "message_not_editable" });
+      try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
+      res.json({ message: result.rows[0] });
+    } catch (error) { next(error); }
+  });
+
   app.delete("/v1/chats/:chatId/messages/:messageId", requireAuth, messageLimiter, async (req, res, next) => {
     const { chatId, messageId } = req.params;
     if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId)) {
