@@ -45,6 +45,7 @@ public class GhostgramChatsActivity extends UniversalFragment {
     private boolean resumed;
     private boolean silentRefresh;
     private GhostgramRealtimeClient realtimeClient;
+    private Set<String> realtimeChatIds = new HashSet<>();
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
             if (resumed) {
@@ -74,6 +75,7 @@ public class GhostgramChatsActivity extends UniversalFragment {
         resumed = false;
         refreshHandler.removeCallbacks(refreshRunnable);
         if (realtimeClient != null) { realtimeClient.close(); realtimeClient = null; }
+        realtimeChatIds.clear();
         super.onPause();
     }
 
@@ -266,9 +268,11 @@ public class GhostgramChatsActivity extends UniversalFragment {
 
     private void startRealtime() {
         if (!resumed) return;
-        if (realtimeClient != null) { realtimeClient.close(); realtimeClient = null; }
         Set<String> subscriptions = new HashSet<>();
         for (Chat chat : chats) if (chat.id != null && !chat.id.isEmpty()) subscriptions.add(chat.id);
+        if (subscriptions.equals(realtimeChatIds)) return;
+        if (realtimeClient != null) { realtimeClient.close(); realtimeClient = null; }
+        realtimeChatIds = new HashSet<>(subscriptions);
         if (subscriptions.isEmpty()) return;
         realtimeClient = new GhostgramRealtimeClient(baseUrl(), token(), subscriptions, changedChatId -> {
             if (resumed && !loading) loadChats();
