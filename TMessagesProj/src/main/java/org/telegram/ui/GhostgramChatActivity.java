@@ -44,6 +44,9 @@ public class GhostgramChatActivity extends UniversalFragment {
     private boolean loading;
     private boolean resumed;
     private boolean silentRefresh;
+    private boolean hasMoreMessages;
+    private boolean loadingOlder;
+    private String nextCursor;
     private GhostgramRealtimeClient realtimeClient;
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
@@ -81,6 +84,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asButton(1, "Send message"));
         items.add(UItem.asButton(2, loading ? "Updating…" : "Refresh messages"));
+        if (hasMoreMessages) items.add(UItem.asButton(5, loadingOlder ? "Loading older messages…" : "Load older messages"));
         items.add(UItem.asButton(4, "Start audio call"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Conversation"));
@@ -97,6 +101,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) showComposer();
         else if (item.id == 2) loadMessages();
+        else if (item.id == 5) loadOlderMessages();
         else if (item.id == 4) presentFragment(new GhostgramCallActivity(username));
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
@@ -159,31 +164,70 @@ public class GhostgramChatActivity extends UniversalFragment {
         try { payload.put("body", clean); } catch (Exception ignore) {}
         request("POST", payload, response -> loadMessages());
     }
+    private Message parseMessage(JSONObject row) {
+        String body = row.optString("body", "");
+        if (body.isEmpty()) return null;
+        Message message = new Message();
+        message.body = body;
+        message.senderUsername = row.optString("senderUsername", "");
+        message.createdAt = row.optString("createdAt", "");
+        message.readAt = row.isNull("readAt") ? "" : row.optString("readAt", "");
+        String senderId = row.optString("senderUserId", "");
+        String senderName = row.optString("senderUsername", "");
+        message.mine = (!currentUserId().isEmpty() && senderId.equals(currentUserId()))
+                || (!currentUsername().isEmpty() && senderName.equalsIgnoreCase(currentUsername()));
+        return message;
+    }
+
     private void loadMessages() { request("GET", null, response -> {
         messages.clear();
         JSONArray array = response.optJSONArray("messages");
         if (array != null) for (int i = 0; i < array.length(); i++) {
             JSONObject row = array.optJSONObject(i);
             if (row == null) continue;
-            String body = row.optString("body", "");
-            if (!body.isEmpty()) {
-                Message message = new Message();
-                message.body = body;
-                message.senderUsername = row.optString("senderUsername", "");
-                message.createdAt = row.optString("createdAt", "");
-                message.readAt = row.isNull("readAt") ? "" : row.optString("readAt", "");
-                String senderId = row.optString("senderUserId", "");
-                String senderName = row.optString("senderUsername", "");
-                message.mine = (!currentUserId().isEmpty() && senderId.equals(currentUserId()))
-                        || (!currentUsername().isEmpty() && senderName.equalsIgnoreCase(currentUsername()));
-                messages.add(message);
-            }
+            Message message = parseMessage(row);
+            if (message != null) messages.add(message);
         }
+        hasMoreMessages = response.optBoolean("hasMore", false);
+        nextCursor = response.isNull("nextCursor") ? null : response.optString("nextCursor", null);
         listView.adapter.update(true);
     }); }
 
+    private void loadOlderMessages() {
+        if (loading || loadingOlder || !hasMoreMessages || nextCursor == null || nextCursor.isEmpty()) return;
+        loadingOlder = true;
+        listView.adapter.update(true);
+        try {
+            String cursor = java.net.URLEncoder.encode(nextCursor, "UTF-8");
+            request("GET", "/v1/chats/" + chatId + "/messages?before=" + cursor, null, response -> {
+                JSONArray array = response.optJSONArray("messages");
+                if (array != null) {
+                    ArrayList<Message> older = new ArrayList<>();
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject row = array.optJSONObject(i);
+                        if (row == null) continue;
+                        Message message = parseMessage(row);
+                        if (message != null) older.add(message);
+                    }
+                    messages.addAll(0, older);
+                }
+                hasMoreMessages = response.optBoolean("hasMore", false);
+                nextCursor = response.isNull("nextCursor") ? null : response.optString("nextCursor", null);
+                loadingOlder = false;
+                listView.adapter.update(true);
+            });
+        } catch (Exception error) {
+            loadingOlder = false;
+            listView.adapter.update(true);
+        }
+    }
+
     private interface JsonCallback { void done(JSONObject json); }
     private void request(String method, JSONObject payload, JsonCallback callback) {
+        request(method, "/v1/chats/" + chatId + "/messages", payload, callback);
+    }
+
+    private void request(String method, String path, JSONObject payload, JsonCallback callback) {
         if (loading) return;
         String base = baseUrl(), accessToken = token();
         if (base.isEmpty() || accessToken.isEmpty() || chatId == null || chatId.isEmpty()) {
@@ -197,7 +241,6 @@ public class GhostgramChatActivity extends UniversalFragment {
             String error = null;
             HttpURLConnection connection = null;
             try {
-                String path = "/v1/chats/" + chatId + "/messages";
                 connection = (HttpURLConnection) new URL(base + path).openConnection();
                 connection.setRequestMethod(method);
                 connection.setConnectTimeout(10000);
