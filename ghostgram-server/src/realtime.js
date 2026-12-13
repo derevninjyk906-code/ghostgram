@@ -11,6 +11,14 @@ function rejectUpgrade(socket, status = 401, message = "Unauthorized") {
 export function attachRealtime(server, { pool, jwtSecret }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false });
   const clientsByUser = new Map();
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (ws.isAlive === false) { ws.terminate(); continue; }
+      ws.isAlive = false;
+      ws.ping();
+    }
+  }, 30000);
+  heartbeat.unref?.();
 
   server.on("upgrade", async (request, socket, head) => {
     let pathname;
@@ -32,6 +40,8 @@ export function attachRealtime(server, { pool, jwtSecret }) {
 
       wss.handleUpgrade(request, socket, head, ws => {
         ws.userId = userId;
+        ws.isAlive = true;
+        ws.on("pong", () => { ws.isAlive = true; });
         ws.subscriptions = new Set();
         let userSockets = clientsByUser.get(userId);
         if (!userSockets) {
@@ -114,5 +124,12 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     }).catch(error => console.error("Ghostgram realtime lookup failed", error));
   }
 
-  return { publishMessage };
+  return {
+    publishMessage,
+    close() {
+      clearInterval(heartbeat);
+      for (const ws of wss.clients) ws.close(1001, "Server shutting down");
+      wss.close();
+    }
+  };
 }
