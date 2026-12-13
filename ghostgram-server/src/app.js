@@ -251,7 +251,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
           [req.params.chatId, req.user.id]
         );
         if (delivered.rowCount > 0) {
-          try { onMessage({ chatId: req.params.chatId, message: { id: delivered.rows[0].id } }); } catch {}
+          try { onMessage({ chatId: req.params.chatId, message: { id: delivered.rows[0].id }, eventType: "message_updated" }); } catch {}
         }
         const privacy = await pool.query(
           "SELECT read_receipts_enabled AS enabled FROM users WHERE id = $1",
@@ -263,7 +263,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
             [req.params.chatId, req.user.id]
           );
           if (read.rowCount > 0) {
-            try { onMessage({ chatId: req.params.chatId, message: { id: read.rows[0].id } }); } catch {}
+            try { onMessage({ chatId: req.params.chatId, message: { id: read.rows[0].id }, eventType: "message_updated" }); } catch {}
           }
         }
       }
