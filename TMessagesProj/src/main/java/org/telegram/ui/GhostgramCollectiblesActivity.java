@@ -215,16 +215,16 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
         content.addView(artwork, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(330)));
         StringBuilder traits = new StringBuilder("Model: ").append(model)
-                .append("\\nBackdrop: ").append(backdrop)
-                .append("\\nSymbol: ").append(symbol)
-                .append("\\nPattern: ").append(pattern);
+                .append("\nBackdrop: ").append(backdrop)
+                .append("\nSymbol: ").append(symbol)
+                .append("\nPattern: ").append(pattern);
         JSONArray attributes = metadata.optJSONArray("attributes");
         if (attributes == null) attributes = nft.optJSONArray("collectionAttributes");
         if (attributes == null) attributes = nft.optJSONArray("attributes");
         if (attributes != null) {
             for (int i = 0; i < attributes.length(); i++) {
                 JSONObject attribute = attributes.optJSONObject(i);
-                if (attribute != null) traits.append("\\n")
+                if (attribute != null) traits.append("\n")
                         .append(attribute.optString("trait_type", "Trait"))
                         .append(": ").append(attribute.optString("value", "—"));
             }
@@ -455,8 +455,8 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
                 if (success) {
                     JSONObject gift = response.optJSONObject("crafted");
                     message = "Created: " + (gift == null ? "new collectible" : gift.optString("title", "new collectible"))
-                            + "\\nRarity: " + response.optString("toRarity", "upgraded")
-                            + "\\nSerial: #" + (gift == null ? "—" : gift.optString("serialNumber", "—"));
+                            + "\nRarity: " + response.optString("toRarity", "upgraded")
+                            + "\nSerial: #" + (gift == null ? "—" : gift.optString("serialNumber", "—"));
                 } else if ("insufficient_gifts".equals(response.optString("error"))) {
                     message = "You need 3 gifts of this rarity. Available: " + response.optInt("available", 0) + ".";
                 } else {
