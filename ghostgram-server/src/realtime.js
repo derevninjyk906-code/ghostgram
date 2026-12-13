@@ -102,7 +102,7 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     void pool.query(
       "SELECT user_low, user_high FROM conversations WHERE id = $1",
       [chatId]
-    ).then(async result => {
+    ).then(result => {
       const conversation = result.rows[0];
       if (!conversation) return;
       const event = JSON.stringify({
@@ -124,14 +124,16 @@ export function attachRealtime(server, { pool, jwtSecret }) {
         }
       }
       if (deliveredToRecipient && eventType === "new_message") {
-        await pool.query("UPDATE messages SET delivered_at = COALESCE(delivered_at, NOW()) WHERE id = $1", [message.id]);
-        const senderSockets = clientsByUser.get(message.senderUserId);
-        if (senderSockets) {
-          const receipt = JSON.stringify({ type: "message_updated", chatId, messageId: message.id });
-          for (const ws of senderSockets) {
-            if (ws.readyState === WebSocket.OPEN && ws.subscriptions.has(chatId)) ws.send(receipt);
-          }
-        }
+        void pool.query("UPDATE messages SET delivered_at = COALESCE(delivered_at, NOW()) WHERE id = $1", [message.id])
+          .then(() => {
+            const senderSockets = clientsByUser.get(message.senderUserId);
+            if (senderSockets) {
+              const receipt = JSON.stringify({ type: "message_updated", chatId, messageId: message.id });
+              for (const ws of senderSockets) {
+                if (ws.readyState === WebSocket.OPEN && ws.subscriptions.has(chatId)) ws.send(receipt);
+              }
+            }
+          });
       }
     }).catch(error => console.error("Ghostgram realtime lookup failed", error));
   }
