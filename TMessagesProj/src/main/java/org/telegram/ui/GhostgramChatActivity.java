@@ -36,7 +36,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     private final String chatId;
     private final String username;
     private static final class Message {
-        String id, body, senderUsername, createdAt, readAt, deliveredAt, editedAt, deletedAt, replyToMessageId;
+        String id, body, senderUsername, createdAt, readAt, deliveredAt, editedAt, deletedAt, replyToMessageId, forwardedFromMessageId, reactionsText;
         boolean mine;
     }
     private final ArrayList<Message> messages = new ArrayList<>();
@@ -88,6 +88,7 @@ public class GhostgramChatActivity extends UniversalFragment {
         if (hasMoreMessages) items.add(UItem.asButton(5, loadingOlder ? "Loading older messages…" : "Load older messages"));
         items.add(UItem.asButton(4, "Start audio call"));
         items.add(UItem.asButton(6, "Block @" + username));
+        items.add(UItem.asButton(7, "Read receipts settings"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Conversation"));
         if (messages.isEmpty()) items.add(UItem.asButton(3, loading ? "Loading messages…" : "No messages yet"));
@@ -105,6 +106,8 @@ public class GhostgramChatActivity extends UniversalFragment {
             String heading = sender + (time.isEmpty() ? "" : " · " + time) + edited + receipt;
             String body = message.replyToMessageId == null || message.replyToMessageId.isEmpty()
                     ? message.body : "↳ Reply\n" + message.body;
+            if (message.forwardedFromMessageId != null && !message.forwardedFromMessageId.isEmpty()) body = "Forwarded\n" + body;
+            if (message.reactionsText != null && !message.reactionsText.isEmpty()) body += "\n" + message.reactionsText;
             items.add(UItem.asButton(100 + i, heading + "\n" + body));
         }
     }
@@ -114,6 +117,7 @@ public class GhostgramChatActivity extends UniversalFragment {
         else if (item.id == 5) loadOlderMessages();
         else if (item.id == 4) presentFragment(new GhostgramCallActivity(username));
         else if (item.id == 6) confirmBlock();
+        else if (item.id == 7) toggleReadReceipts();
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
         if (item.id < 100 || item.id >= 100 + messages.size()) return false;
@@ -193,6 +197,18 @@ public class GhostgramChatActivity extends UniversalFragment {
         message.editedAt = row.isNull("editedAt") ? "" : row.optString("editedAt", "");
         message.deletedAt = row.isNull("deletedAt") ? "" : row.optString("deletedAt", "");
         message.replyToMessageId = row.isNull("replyToMessageId") ? "" : row.optString("replyToMessageId", "");
+        message.forwardedFromMessageId = row.isNull("forwardedFromMessageId") ? "" : row.optString("forwardedFromMessageId", "");
+        JSONArray reactions = row.optJSONArray("reactions");
+        if (reactions != null) {
+            StringBuilder summary = new StringBuilder();
+            for (int i = 0; i < reactions.length(); i++) {
+                JSONObject reaction = reactions.optJSONObject(i);
+                if (reaction == null) continue;
+                if (summary.length() > 0) summary.append("  ");
+                summary.append(reaction.optString("emoji", "👍")).append(" ").append(reaction.optInt("count", 0));
+            }
+            message.reactionsText = summary.toString();
+        }
         message.senderUsername = row.optString("senderUsername", "");
         message.createdAt = row.optString("createdAt", "");
         message.readAt = row.isNull("readAt") ? "" : row.optString("readAt", "");
@@ -311,6 +327,7 @@ public class GhostgramChatActivity extends UniversalFragment {
         java.util.ArrayList<String> actions = new java.util.ArrayList<>();
         actions.add("Reply");
         actions.add("React 👍");
+        actions.add("Forward");
         if (message.mine && (message.deletedAt == null || message.deletedAt.isEmpty())) {
             actions.add("Edit");
             actions.add("Delete");
@@ -326,6 +343,8 @@ public class GhostgramChatActivity extends UniversalFragment {
                         showComposer();
                     } else if ("React 👍".equals(action)) {
                         reactToMessage(message.id);
+                    } else if ("Forward".equals(action)) {
+                        showForwardDialog(message.id);
                     } else if ("Edit".equals(action)) {
                         showEditDialog(message);
                     } else if ("Delete".equals(action)) {
@@ -389,6 +408,50 @@ public class GhostgramChatActivity extends UniversalFragment {
                     request("POST", "/v1/chats/" + chatId + "/messages/" + messageId + "/report", payload,
                             response -> showError("Report submitted."));
                 }).setNegativeButton("Cancel", null).show();
+    }
+
+
+    private void showForwardDialog(String messageId) {
+        Context context = getParentActivity();
+        if (context == null) return;
+        EditText input = new EditText(context);
+        input.setSingleLine(true);
+        input.setHint("Recipient username");
+        new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle("Forward message")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue", (dialog, which) -> {
+                    String recipient = input.getText().toString().trim();
+                    if (!recipient.matches("[A-Za-z0-9_]{3,32}")) {
+                        showError("Enter a valid Ghostgram username.");
+                        return;
+                    }
+                    JSONObject createPayload = new JSONObject();
+                    try { createPayload.put("username", recipient); } catch (Exception ignore) {}
+                    request("POST", "/v1/chats", createPayload, created -> {
+                        JSONObject chat = created.optJSONObject("chat");
+                        if (chat == null) {
+                            showError("Could not open the destination chat.");
+                            return;
+                        }
+                        String targetChatId = chat.optString("id", "");
+                        JSONObject forwardPayload = new JSONObject();
+                        try { forwardPayload.put("targetChatId", targetChatId); } catch (Exception ignore) {}
+                        request("POST", "/v1/chats/" + chatId + "/messages/" + messageId + "/forward",
+                                forwardPayload, response -> showError("Message forwarded to @" + recipient + "."));
+                    });
+                }).show();
+    }
+
+    private void toggleReadReceipts() {
+        request("GET", "/v1/me/privacy/read-receipts", null, current -> {
+            boolean enabled = current.optBoolean("enabled", true);
+            JSONObject payload = new JSONObject();
+            try { payload.put("enabled", !enabled); } catch (Exception ignore) {}
+            request("PUT", "/v1/me/privacy/read-receipts", payload,
+                    updated -> showError("Read receipts " + (!enabled ? "enabled." : "disabled.")));
+        });
     }
 
     private void confirmBlock() {
