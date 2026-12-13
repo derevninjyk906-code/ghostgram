@@ -241,17 +241,37 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
         return res.status(400).json({ error: "invalid_message_cursor" });
       }
       if (!beforeId) {
-        await pool.query(
-          "UPDATE messages SET read_at = NOW() WHERE conversation_id = $1 AND sender_user_id <> $2 AND read_at IS NULL",
-          [req.params.chatId, req.user.id]
+        const privacy = await pool.query(
+          "SELECT read_receipts_enabled AS enabled FROM users WHERE id = $1",
+          [req.user.id]
         );
+        if (privacy.rows[0]?.enabled !== false) {
+          await pool.query(
+            "UPDATE messages SET read_at = NOW() WHERE conversation_id = $1 AND sender_user_id <> $2 AND read_at IS NULL",
+            [req.params.chatId, req.user.id]
+          );
+        }
       }
       const result = await pool.query(
         `SELECT recent.id, recent.sender_user_id AS "senderUserId",
                 sender.username AS "senderUsername", recent.body,
-                recent.created_at AS "createdAt", recent.read_at AS "readAt"
+                recent.created_at AS "createdAt", recent.read_at AS "readAt",
+                recent.delivered_at AS "deliveredAt", recent.edited_at AS "editedAt",
+                recent.deleted_at AS "deletedAt",
+                recent.reply_to_message_id AS "replyToMessageId",
+                recent.forwarded_from_message_id AS "forwardedFromMessageId",
+                COALESCE((
+                  SELECT json_agg(json_build_object(
+                    'emoji', grouped.emoji, 'count', grouped.count, 'reactedByMe', grouped.reacted_by_me
+                  ))
+                  FROM (
+                    SELECT emoji, COUNT(*)::int AS count, BOOL_OR(user_id = $3) AS reacted_by_me
+                    FROM message_reactions WHERE message_id = recent.id GROUP BY emoji
+                  ) grouped
+                ), '[]'::json) AS reactions
          FROM (
-           SELECT id, sender_user_id, body, created_at, read_at
+           SELECT id, sender_user_id, body, created_at, read_at, delivered_at,
+                  edited_at, deleted_at, reply_to_message_id, forwarded_from_message_id
            FROM messages
            WHERE conversation_id = $1
              AND ($2::uuid IS NULL OR (created_at, id) < (
@@ -262,7 +282,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
          ) recent
          JOIN users sender ON sender.id = recent.sender_user_id
          ORDER BY recent.created_at DESC, recent.id DESC`,
-        [req.params.chatId, beforeId || null]
+        [req.params.chatId, beforeId || null, req.user.id]
       );
       const hasMore = result.rows.length > 50;
       const page = result.rows.slice(0, 50).reverse();
@@ -298,11 +318,39 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
         await client.query("ROLLBACK");
         return res.status(404).json({ error: "chat_not_found" });
       }
+      const blocked = await client.query(
+        `SELECT 1 FROM user_blocks b
+         JOIN conversations c ON c.id = $1
+         WHERE (b.blocker_user_id = $2 AND b.blocked_user_id = CASE WHEN c.user_low = $2 THEN c.user_high ELSE c.user_low END)
+            OR (b.blocked_user_id = $2 AND b.blocker_user_id = CASE WHEN c.user_low = $2 THEN c.user_high ELSE c.user_low END)
+         LIMIT 1`,
+        [req.params.chatId, req.user.id]
+      );
+      if (blocked.rows[0]) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "chat_blocked" });
+      }
+      const replyToMessageId = req.body?.replyToMessageId == null ? null : String(req.body.replyToMessageId);
+      if (replyToMessageId && !conversationIdPattern.test(replyToMessageId)) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "invalid_reply_message" });
+      }
+      if (replyToMessageId) {
+        const replyTarget = await client.query(
+          "SELECT id FROM messages WHERE id = $1 AND conversation_id = $2 AND deleted_at IS NULL",
+          [replyToMessageId, req.params.chatId]
+        );
+        if (!replyTarget.rows[0]) {
+          await client.query("ROLLBACK");
+          return res.status(404).json({ error: "reply_message_not_found" });
+        }
+      }
       const inserted = await client.query(
-        `INSERT INTO messages (conversation_id, sender_user_id, body)
-         VALUES ($1, $2, $3)
-         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt", read_at AS "readAt"`,
-        [req.params.chatId, req.user.id, body]
+        `INSERT INTO messages (conversation_id, sender_user_id, body, reply_to_message_id)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt",
+                   read_at AS "readAt", reply_to_message_id AS "replyToMessageId"` ,
+        [req.params.chatId, req.user.id, body, replyToMessageId]
       );
       await client.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [req.params.chatId]);
       await client.query("COMMIT");
