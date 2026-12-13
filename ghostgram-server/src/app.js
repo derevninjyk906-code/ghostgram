@@ -494,6 +494,26 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
     } catch (error) { next(error); }
   });
 
+  // POST alias for clients that cannot send a DELETE request body.
+  app.post("/v1/chats/:chatId/messages/:messageId/reactions/remove", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    const emoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim() : "";
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId) || !emoji || [...emoji].length > 8) {
+      return res.status(400).json({ error: "invalid_reaction" });
+    }
+    try {
+      const result = await pool.query(
+        `DELETE FROM message_reactions r USING messages m, conversations c
+         WHERE r.message_id = m.id AND m.conversation_id = c.id
+           AND m.id = $1 AND c.id = $2 AND r.user_id = $3 AND r.emoji = $4
+           AND (c.user_low = $3 OR c.user_high = $3)`,
+        [messageId, chatId, req.user.id, emoji]
+      );
+      try { onMessage({ chatId, message: { id: messageId }, eventType: "message_updated" }); } catch {}
+      res.json({ removed: true, count: result.rowCount ?? 0 });
+    } catch (error) { next(error); }
+  });
+
   app.post("/v1/chats/:chatId/messages/:messageId/forward", requireAuth, messageLimiter, async (req, res, next) => {
     const { chatId, messageId } = req.params;
     const targetChatId = String(req.body?.targetChatId ?? "");
