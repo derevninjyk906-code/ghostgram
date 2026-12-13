@@ -40,8 +40,8 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 - `POST /v1/chats` — open or create a direct chat by username or Ghostgram ID; body: `{ "username": "friend" }`.
 - `GET /v1/chats/:chatId/messages` — latest 50 messages; pass `?before=<messageId>` to page backwards. Returns `hasMore` and `nextCursor`; marks received messages delivered and, when enabled, read.
 - `POST /v1/chats/:chatId/messages` — send a message; body: `{ "body": "Hello", "replyToMessageId": "<optional-id>" }`; 1–4,000 characters.
-- `PATCH /v1/chats/:chatId/messages/:messageId` and `DELETE` on the same path — edit or soft-delete your own message within 48 hours.
-- `POST /v1/chats/:chatId/messages/:messageId/reactions` and `DELETE` on the same path — add/remove an emoji reaction.
+- `PATCH /v1/chats/:chatId/messages/:messageId` or Android-compatible `POST /v1/chats/:chatId/messages/:messageId/edit` — edit your own message within 48 hours; `DELETE` on the base path soft-deletes your own message.
+- `POST /v1/chats/:chatId/messages/:messageId/reactions` and `DELETE` on the reactions path — add/remove an emoji reaction. Android-compatible `POST .../reactions/remove` removes a reaction.
 - `POST /v1/chats/:chatId/messages/:messageId/forward` — forward a visible message to another conversation; body: `{ "targetChatId": "<chat-id>" }`.
 - `GET /v1/me/privacy/read-receipts` and `PUT` — read or update the authenticated account's read-receipt setting; body: `{ "enabled": true }`.
 - `GET /v1/users/:username/block`, `POST`, and `DELETE` — inspect, block, or unblock a user.
