@@ -1091,18 +1091,37 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       const recipient = recipientResult.rows[0];
       if (!recipient) return res.status(404).json({ error: "recipient_not_found" });
       if (recipient.id === req.user.id) return res.status(400).json({ error: "cannot_call_self" });
-      const active = await pool.query(
-        "SELECT id FROM calls WHERE status IN ('ringing', 'accepted') AND (caller_user_id IN ($1, $2) OR callee_user_id IN ($1, $2)) LIMIT 1",
-        [req.user.id, recipient.id]
-      );
-      if (active.rows[0]) return res.status(409).json({ error: "user_busy" });
-      const result = await pool.query(
-        `INSERT INTO calls (caller_user_id, callee_user_id, media_type)
-         VALUES ($1, $2, $3)
-         RETURNING id, media_type AS "mediaType", status, created_at AS "createdAt"`,
-        [req.user.id, recipient.id, mediaType]
-      );
-      res.status(201).json({ call: { ...result.rows[0], recipient: recipient.username } });
+      // Lock both participants in a stable order before checking availability.
+      // This prevents two simultaneous requests from placing overlapping calls.
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          "SELECT id FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE",
+          [[req.user.id, recipient.id]]
+        );
+        const active = await client.query(
+          "SELECT id FROM calls WHERE status IN ('ringing', 'accepted') AND (caller_user_id IN ($1, $2) OR callee_user_id IN ($1, $2)) LIMIT 1",
+          [req.user.id, recipient.id]
+        );
+        if (active.rows[0]) {
+          await client.query("ROLLBACK");
+          return res.status(409).json({ error: "user_busy" });
+        }
+        const result = await client.query(
+          `INSERT INTO calls (caller_user_id, callee_user_id, media_type)
+           VALUES ($1, $2, $3)
+           RETURNING id, media_type AS "mediaType", status, created_at AS "createdAt"`,
+          [req.user.id, recipient.id, mediaType]
+        );
+        await client.query("COMMIT");
+        res.status(201).json({ call: { ...result.rows[0], recipient: recipient.username } });
+      } catch (transactionError) {
+        try { await client.query("ROLLBACK"); } catch {}
+        throw transactionError;
+      } finally {
+        client.release();
+      }
     } catch (error) {
       next(error);
     }
