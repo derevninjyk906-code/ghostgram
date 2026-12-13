@@ -1,6 +1,8 @@
 package org.telegram.ui;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.EditText;
 
@@ -31,8 +33,22 @@ public class GhostgramChatActivity extends UniversalFragment {
     });
     private final String chatId;
     private final String username;
-    private final ArrayList<String> messages = new ArrayList<>();
+    private static final class Message {
+        String body, senderUsername, createdAt, readAt;
+        boolean mine;
+    }
+    private final ArrayList<Message> messages = new ArrayList<>();
+    private final Handler refreshHandler = new Handler(Looper.getMainLooper());
     private boolean loading;
+    private boolean resumed;
+    private final Runnable refreshRunnable = new Runnable() {
+        @Override public void run() {
+            if (resumed) {
+                loadMessages();
+                refreshHandler.postDelayed(this, 7000);
+            }
+        }
+    };
 
     public GhostgramChatActivity(String chatId, String username) {
         this.chatId = chatId;
@@ -40,7 +56,19 @@ public class GhostgramChatActivity extends UniversalFragment {
     }
     @Override protected boolean useSimpleActionBar() { return true; }
     @Override protected CharSequence getTitle() { return "@" + username; }
-    @Override public void onResume() { super.onResume(); loadMessages(); }
+    @Override public void onResume() {
+        super.onResume();
+        resumed = true;
+        loadMessages();
+        refreshHandler.removeCallbacks(refreshRunnable);
+        refreshHandler.postDelayed(refreshRunnable, 7000);
+    }
+
+    @Override public void onPause() {
+        resumed = false;
+        refreshHandler.removeCallbacks(refreshRunnable);
+        super.onPause();
+    }
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
@@ -50,7 +78,14 @@ public class GhostgramChatActivity extends UniversalFragment {
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Conversation"));
         if (messages.isEmpty()) items.add(UItem.asButton(3, loading ? "Loading messages…" : "No messages yet"));
-        else for (int i = 0; i < messages.size(); i++) items.add(UItem.asButton(100 + i, messages.get(i)));
+        else for (int i = 0; i < messages.size(); i++) {
+            Message message = messages.get(i);
+            String sender = message.mine ? "You" : (message.senderUsername.isEmpty() ? "@" + username : "@" + message.senderUsername);
+            String time = formatTime(message.createdAt);
+            String receipt = message.mine && message.readAt != null && !message.readAt.isEmpty() ? " · Read ✓✓" : "";
+            String heading = sender + (time.isEmpty() ? "" : " · " + time) + receipt;
+            items.add(UItem.asButton(100 + i, heading + "\n" + message.body));
+        }
     }
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) showComposer();
@@ -64,6 +99,13 @@ public class GhostgramChatActivity extends UniversalFragment {
     }
     private String token() {
         return ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_account", Context.MODE_PRIVATE).getString("access_token", "");
+    }
+    private String currentUserId() {
+        return ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_account", Context.MODE_PRIVATE).getString("user_uuid", "");
+    }
+    private String formatTime(String value) {
+        if (value == null || value.length() < 16) return "";
+        return value.substring(11, 16);
     }
     private void showComposer() {
         Context context = getParentActivity();
@@ -96,7 +138,15 @@ public class GhostgramChatActivity extends UniversalFragment {
             JSONObject row = array.optJSONObject(i);
             if (row == null) continue;
             String body = row.optString("body", "");
-            if (!body.isEmpty()) messages.add(body);
+            if (!body.isEmpty()) {
+                Message message = new Message();
+                message.body = body;
+                message.senderUsername = row.optString("senderUsername", "");
+                message.createdAt = row.optString("createdAt", "");
+                message.readAt = row.optString("readAt", "");
+                message.mine = row.optString("senderUserId", "").equals(currentUserId());
+                messages.add(message);
+            }
         }
         listView.adapter.update(true);
     }); }
