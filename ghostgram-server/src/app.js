@@ -209,6 +209,11 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       const recipient = recipientResult.rows[0];
       if (!recipient) return res.status(404).json({ error: "recipient_not_found" });
       if (recipient.id === req.user.id) return res.status(400).json({ error: "cannot_chat_with_self" });
+      const blocked = await pool.query(
+        "SELECT 1 FROM user_blocks WHERE (blocker_user_id = $1 AND blocked_user_id = $2) OR (blocker_user_id = $2 AND blocked_user_id = $1) LIMIT 1",
+        [req.user.id, recipient.id]
+      );
+      if (blocked.rows[0]) return res.status(403).json({ error: "chat_blocked" });
 
       const [low, high] = [req.user.id, recipient.id].sort();
       const result = await pool.query(
