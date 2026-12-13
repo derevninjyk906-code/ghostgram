@@ -415,6 +415,7 @@ function createMessagingTestServer({ isMember = true } = {}) {
         calls.push({ scope: "client", sql, params });
         if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
         if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: isMember ? [{ id: chat.id }] : [] };
+        if (sql.includes("FROM user_blocks")) return { rows: [] };
         if (sql.includes("INSERT INTO messages")) return { rows: [message] };
         if (sql.includes("UPDATE conversations SET last_message_at")) return { rows: [] };
         throw new Error("Unexpected messaging client query: " + sql);
