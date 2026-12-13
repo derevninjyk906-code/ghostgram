@@ -379,7 +379,7 @@ public class GhostgramChatActivity extends UniversalFragment {
                     }
                     JSONObject payload = new JSONObject();
                     try { payload.put("body", body); } catch (Exception ignore) {}
-                    request("PATCH", "/v1/chats/" + chatId + "/messages/" + message.id, payload, response -> loadMessages());
+                    request("POST", "/v1/chats/" + chatId + "/messages/" + message.id + "/edit", payload, response -> loadMessages());
                 }).show();
     }
 
