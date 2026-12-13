@@ -241,19 +241,25 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
         return res.status(400).json({ error: "invalid_message_cursor" });
       }
       if (!beforeId) {
-        await pool.query(
-          "UPDATE messages SET delivered_at = COALESCE(delivered_at, NOW()) WHERE conversation_id = $1 AND sender_user_id <> $2 AND delivered_at IS NULL",
+        const delivered = await pool.query(
+          "UPDATE messages SET delivered_at = COALESCE(delivered_at, NOW()) WHERE conversation_id = $1 AND sender_user_id <> $2 AND delivered_at IS NULL RETURNING id",
           [req.params.chatId, req.user.id]
         );
+        if (delivered.rowCount > 0) {
+          try { onMessage({ chatId: req.params.chatId, message: { id: delivered.rows[0].id } }); } catch {}
+        }
         const privacy = await pool.query(
           "SELECT read_receipts_enabled AS enabled FROM users WHERE id = $1",
           [req.user.id]
         );
         if (privacy.rows[0]?.enabled !== false) {
-          await pool.query(
-            "UPDATE messages SET read_at = NOW() WHERE conversation_id = $1 AND sender_user_id <> $2 AND read_at IS NULL",
+          const read = await pool.query(
+            "UPDATE messages SET read_at = NOW() WHERE conversation_id = $1 AND sender_user_id <> $2 AND read_at IS NULL RETURNING id",
             [req.params.chatId, req.user.id]
           );
+          if (read.rowCount > 0) {
+            try { onMessage({ chatId: req.params.chatId, message: { id: read.rows[0].id } }); } catch {}
+          }
         }
       }
       const result = await pool.query(
