@@ -42,6 +42,7 @@ server.listen(port, "0.0.0.0", () => {
 
 async function shutdown(signal) {
   console.log(`Received ${signal}; shutting down Ghostgram API`);
+  realtime.close();
   server.close(async () => {
     await pool.end();
     process.exit(0);
