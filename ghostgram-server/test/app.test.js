@@ -407,7 +407,7 @@ function createMessagingTestServer({ isMember = true } = {}) {
       if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: isMember ? [{ id: chat.id }] : [] };
       if (sql.includes("UPDATE messages SET delivered_at")) return { rows: [], rowCount: 0 };
        if (sql.includes("UPDATE messages SET read_at")) return { rows: [], rowCount: 0 };
-      if (sql.includes("FROM (") && sql.includes("FROM messages WHERE conversation_id")) return { rows: [message] };
+      if (sql.includes("FROM (") && sql.includes("FROM messages") && sql.includes("WHERE conversation_id")) return { rows: [message] };
       if (sql.includes("FROM conversations c")) return { rows: [{ id: chat.id, username: peer.username, lastMessage: message.body, lastMessageSenderUsername: user.username, lastMessageAt: message.createdAt, unreadCount: 0 }] };
       if (sql.includes("INSERT INTO conversations")) return { rows: [{ id: chat.id }] };
       throw new Error("Unexpected messaging pool query: " + sql);
