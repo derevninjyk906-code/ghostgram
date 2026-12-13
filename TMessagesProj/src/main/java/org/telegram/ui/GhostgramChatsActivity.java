@@ -22,6 +22,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,6 +44,7 @@ public class GhostgramChatsActivity extends UniversalFragment {
     private boolean loading;
     private boolean resumed;
     private boolean silentRefresh;
+    private GhostgramRealtimeClient realtimeClient;
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
             if (resumed) {
@@ -49,7 +52,7 @@ public class GhostgramChatsActivity extends UniversalFragment {
                     silentRefresh = true;
                     loadChats();
                 }
-                refreshHandler.postDelayed(this, 15000);
+                refreshHandler.postDelayed(this, 30000);
             }
         }
     };
@@ -63,13 +66,14 @@ public class GhostgramChatsActivity extends UniversalFragment {
         resumed = true;
         loadChats();
         refreshHandler.removeCallbacks(refreshRunnable);
-        refreshHandler.postDelayed(refreshRunnable, 15000);
+        refreshHandler.postDelayed(refreshRunnable, 30000);
     }
 
     @Override
     public void onPause() {
         resumed = false;
         refreshHandler.removeCallbacks(refreshRunnable);
+        if (realtimeClient != null) { realtimeClient.close(); realtimeClient = null; }
         super.onPause();
     }
 
@@ -256,7 +260,20 @@ public class GhostgramChatsActivity extends UniversalFragment {
                 if (!chat.id.isEmpty()) chats.add(chat);
             }
             listView.adapter.update(true);
+            startRealtime();
         });
+    }
+
+    private void startRealtime() {
+        if (!resumed) return;
+        if (realtimeClient != null) { realtimeClient.close(); realtimeClient = null; }
+        Set<String> subscriptions = new HashSet<>();
+        for (Chat chat : chats) if (chat.id != null && !chat.id.isEmpty()) subscriptions.add(chat.id);
+        if (subscriptions.isEmpty()) return;
+        realtimeClient = new GhostgramRealtimeClient(baseUrl(), token(), subscriptions, changedChatId -> {
+            if (resumed && !loading) loadChats();
+        });
+        realtimeClient.start();
     }
 
     private void showError(String message) {
