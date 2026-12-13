@@ -22,6 +22,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,12 +44,13 @@ public class GhostgramChatActivity extends UniversalFragment {
     private boolean loading;
     private boolean resumed;
     private boolean silentRefresh;
+    private GhostgramRealtimeClient realtimeClient;
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
             if (resumed) {
                 silentRefresh = true;
                 loadMessages();
-                refreshHandler.postDelayed(this, 7000);
+                refreshHandler.postDelayed(this, 30000);
             }
         }
     };
@@ -62,13 +65,15 @@ public class GhostgramChatActivity extends UniversalFragment {
         super.onResume();
         resumed = true;
         loadMessages();
+        startRealtime();
         refreshHandler.removeCallbacks(refreshRunnable);
-        refreshHandler.postDelayed(refreshRunnable, 7000);
+        refreshHandler.postDelayed(refreshRunnable, 30000);
     }
 
     @Override public void onPause() {
         resumed = false;
         refreshHandler.removeCallbacks(refreshRunnable);
+        if (realtimeClient != null) { realtimeClient.close(); realtimeClient = null; }
         super.onPause();
     }
 
@@ -95,6 +100,16 @@ public class GhostgramChatActivity extends UniversalFragment {
         else if (item.id == 4) presentFragment(new GhostgramCallActivity(username));
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
+
+    private void startRealtime() {
+        if (chatId == null || chatId.isEmpty()) return;
+        Set<String> subscriptions = new HashSet<>();
+        subscriptions.add(chatId);
+        realtimeClient = new GhostgramRealtimeClient(baseUrl(), token(), subscriptions, changedChatId -> {
+            if (resumed && chatId.equals(changedChatId) && !loading) loadMessages();
+        });
+        realtimeClient.start();
+    }
 
     private String baseUrl() {
         return GhostgramApiConfig.getBaseUrl();
