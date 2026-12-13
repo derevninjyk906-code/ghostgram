@@ -171,14 +171,16 @@ export function createApp({ pool, env = process.env }) {
       const result = await pool.query(
         `SELECT c.id, other.username AS "username", other.ghostgram_id AS "ghostgramId",
                 latest.body AS "lastMessage", latest.created_at AS "lastMessageAt",
+                latest_sender.username AS "lastMessageSenderUsername",
                 COALESCE(unread.count, 0)::int AS "unreadCount"
          FROM conversations c
          JOIN users other ON other.id = CASE WHEN c.user_low = $1 THEN c.user_high ELSE c.user_low END
          LEFT JOIN LATERAL (
-           SELECT m.body, m.created_at FROM messages m
+           SELECT m.body, m.created_at, m.sender_user_id FROM messages m
            WHERE m.conversation_id = c.id
            ORDER BY m.created_at DESC, m.id DESC LIMIT 1
          ) latest ON TRUE
+         LEFT JOIN users latest_sender ON latest_sender.id = latest.sender_user_id
          LEFT JOIN LATERAL (
            SELECT COUNT(*) AS count FROM messages m
            WHERE m.conversation_id = c.id AND m.sender_user_id <> $1 AND m.read_at IS NULL
@@ -239,13 +241,16 @@ export function createApp({ pool, env = process.env }) {
         [req.params.chatId, req.user.id]
       );
       const result = await pool.query(
-        `SELECT id, sender_user_id AS "senderUserId", body, created_at AS "createdAt"
+        `SELECT recent.id, recent.sender_user_id AS "senderUserId",
+                sender.username AS "senderUsername", recent.body,
+                recent.created_at AS "createdAt", recent.read_at AS "readAt"
          FROM (
-           SELECT id, sender_user_id, body, created_at
+           SELECT id, sender_user_id, body, created_at, read_at
            FROM messages WHERE conversation_id = $1
            ORDER BY created_at DESC, id DESC LIMIT 50
          ) recent
-         ORDER BY created_at ASC, id ASC`,
+         JOIN users sender ON sender.id = recent.sender_user_id
+         ORDER BY recent.created_at ASC, recent.id ASC`,
         [req.params.chatId]
       );
       res.json({ messages: result.rows });
@@ -278,7 +283,7 @@ export function createApp({ pool, env = process.env }) {
       const inserted = await client.query(
         `INSERT INTO messages (conversation_id, sender_user_id, body)
          VALUES ($1, $2, $3)
-         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt"`,
+         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt", read_at AS "readAt"`,
         [req.params.chatId, req.user.id, body]
       );
       await client.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [req.params.chatId]);
