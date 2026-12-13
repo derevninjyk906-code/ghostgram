@@ -397,7 +397,7 @@ function createMessagingTestServer({ isMember = true } = {}) {
   const user = { id: "11111111-1111-4111-8111-111111111111", username: "demo", ghostgram_id: "+1 1234 5678", created_at: "2026-12-10T00:00:00.000Z" };
   const peer = { id: "22222222-2222-4222-8222-222222222222", username: "friend", ghostgram_id: "+44 1234 5678" };
   const chat = { id: "33333333-3333-4333-8333-333333333333" };
-  const message = { id: "44444444-4444-4444-8444-444444444444", senderUserId: user.id, body: "Hello Ghostgram", createdAt: "2026-12-10T00:00:00.000Z" };
+  const message = { id: "44444444-4444-4444-8444-444444444444", senderUserId: user.id, senderUsername: user.username, body: "Hello Ghostgram", createdAt: "2026-12-10T00:00:00.000Z", readAt: null };
   const pool = {
     query: async (sql, params = []) => {
       calls.push({ scope: "pool", sql, params });
@@ -406,7 +406,7 @@ function createMessagingTestServer({ isMember = true } = {}) {
       if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: isMember ? [{ id: chat.id }] : [] };
       if (sql.includes("UPDATE messages SET read_at")) return { rows: [] };
       if (sql.includes("FROM (") && sql.includes("FROM messages WHERE conversation_id")) return { rows: [message] };
-      if (sql.includes("FROM conversations c")) return { rows: [{ id: chat.id, username: peer.username, lastMessage: message.body, unreadCount: 0 }] };
+      if (sql.includes("FROM conversations c")) return { rows: [{ id: chat.id, username: peer.username, lastMessage: message.body, lastMessageSenderUsername: user.username, lastMessageAt: message.createdAt, unreadCount: 0 }] };
       if (sql.includes("INSERT INTO conversations")) return { rows: [{ id: chat.id }] };
       throw new Error("Unexpected messaging pool query: " + sql);
     },
@@ -461,7 +461,9 @@ test("authenticated users can create direct chats and list their inbox", async t
   assert.equal((await create.json()).chat.id, fixture.chat.id);
   const inbox = await fetch(url + "/v1/chats", { headers });
   assert.equal(inbox.status, 200);
-  assert.equal((await inbox.json()).chats[0].username, "friend");
+  const inboxBody = await inbox.json();
+  assert.equal(inboxBody.chats[0].username, "friend");
+  assert.equal(inboxBody.chats[0].lastMessageSenderUsername, "demo");
 });
 
 test("chat messages are authenticated, listed and marked read", async t => {
@@ -471,7 +473,10 @@ test("chat messages are authenticated, listed and marked read", async t => {
   const headers = { authorization: "Bearer " + fixture.token, "content-type": "application/json" };
   const response = await fetch(url + "/v1/chats/" + fixture.chat.id + "/messages", { headers });
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).messages[0].body, "Hello Ghostgram");
+  const messageBody = (await response.json()).messages[0];
+  assert.equal(messageBody.body, "Hello Ghostgram");
+  assert.equal(messageBody.senderUsername, "demo");
+  assert.equal(messageBody.readAt, null);
   assert.equal(fixture.calls.some(call => call.sql.includes("UPDATE messages SET read_at")), true);
 });
 
