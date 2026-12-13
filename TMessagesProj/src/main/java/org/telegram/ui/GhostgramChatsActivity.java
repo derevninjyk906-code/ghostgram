@@ -269,7 +269,10 @@ public class GhostgramChatsActivity extends UniversalFragment {
     private void startRealtime() {
         if (!resumed) return;
         Set<String> subscriptions = new HashSet<>();
-        for (Chat chat : chats) if (chat.id != null && !chat.id.isEmpty()) subscriptions.add(chat.id);
+        for (Chat chat : chats) {
+            if (chat.id != null && !chat.id.isEmpty()) subscriptions.add(chat.id);
+            if (subscriptions.size() >= 25) break;
+        }
         if (subscriptions.equals(realtimeChatIds)) return;
         if (realtimeClient != null) { realtimeClient.close(); realtimeClient = null; }
         realtimeChatIds = new HashSet<>(subscriptions);
