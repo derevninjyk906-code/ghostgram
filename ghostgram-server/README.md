@@ -35,10 +35,10 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 - `POST /v1/auth/register` — `{ "username": "demo", "password": "a-long-password" }`
 - `POST /v1/auth/login` — `{ "login": "demo" | "+1 1234 5678" | "+44 1234 5678" | "+888 8888", "password": "..." }`
 - `GET /v1/me` — requires `Authorization: Bearer <token>`
-- `GET /v1/chats` — authenticated inbox with last message and unread count.
+- `GET /v1/chats` — authenticated inbox with last message, last sender, timestamp and unread count.
 - `POST /v1/chats` — open or create a direct chat by username or Ghostgram ID; body: `{ "username": "friend" }`.
-- `GET /v1/chats/:chatId/messages` — latest 50 messages; marks received messages as read.
-- `POST /v1/chats/:chatId/messages` — send a message; body: `{ "body": "Hello" }`; 1–4,000 characters.
+- `GET /v1/chats/:chatId/messages` — latest 50 messages including sender username, timestamp and read receipt; marks received messages as read.
+- `POST /v1/chats/:chatId/messages` — send a message; body: `{ "body": "Hello" }`; 1–4,000 characters; response includes message ID and timestamp.
 - `GET /v1/gifts/catalog`
 - `GET /v1/me/gifts` — requires a bearer token; returns the signed-in user's gift inventory
 - `GET /v1/nfts/collections` — lists NFT collections and minted supply
