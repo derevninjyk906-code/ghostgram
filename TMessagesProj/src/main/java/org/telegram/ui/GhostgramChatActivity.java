@@ -380,7 +380,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     private void reportMessage(String messageId) {
         Context context = getParentActivity();
         if (context == null) return;
-        String[] reasons = new String[] { "spam", "harassment", "impersonation", "violence", "other" };
+        String[] reasons = new String[] { "spam", "harassment", "impersonation", "other" };
         new AlertDialog.Builder(context, getResourceProvider())
                 .setTitle("Report message")
                 .setItems(reasons, (dialog, which) -> {
@@ -399,7 +399,7 @@ public class GhostgramChatActivity extends UniversalFragment {
                 .setMessage("This prevents messages from being sent in this conversation. You can unblock later.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Block", (dialog, which) ->
-                        request("POST", "/v1/chats/" + chatId + "/block", null, response -> showError("User blocked.")))
+                        request("POST", "/v1/users/" + username + "/block", null, response -> showError("User blocked.")))
                 .show();
     }
 
