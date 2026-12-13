@@ -368,6 +368,193 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
 
 
 
+  app.patch("/v1/chats/:chatId/messages/:messageId", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId)) {
+      return res.status(400).json({ error: "invalid_message_id" });
+    }
+    if (!body || body.length > 4000) return res.status(400).json({ error: "invalid_message" });
+    try {
+      const result = await pool.query(
+        `UPDATE messages SET body = $1, edited_at = NOW()
+         WHERE id = $2 AND conversation_id = $3 AND sender_user_id = $4
+           AND deleted_at IS NULL AND created_at >= NOW() - INTERVAL '48 hours'
+         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt",
+                   edited_at AS "editedAt", read_at AS "readAt"`,
+        [body, messageId, chatId, req.user.id]
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: "message_not_editable" });
+      try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
+      res.json({ message: result.rows[0] });
+    } catch (error) { next(error); }
+  });
+
+  app.delete("/v1/chats/:chatId/messages/:messageId", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId)) {
+      return res.status(400).json({ error: "invalid_message_id" });
+    }
+    try {
+      const result = await pool.query(
+        `UPDATE messages SET body = 'This message was deleted', deleted_at = NOW(), edited_at = NULL
+         WHERE id = $1 AND conversation_id = $2 AND sender_user_id = $3
+           AND deleted_at IS NULL AND created_at >= NOW() - INTERVAL '48 hours'
+         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt", deleted_at AS "deletedAt"`,
+        [messageId, chatId, req.user.id]
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: "message_not_deletable" });
+      try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
+      res.json({ deleted: true, message: result.rows[0] });
+    } catch (error) { next(error); }
+  });
+
+  app.post("/v1/chats/:chatId/messages/:messageId/reactions", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    const emoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim() : "";
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId)) {
+      return res.status(400).json({ error: "invalid_message_id" });
+    }
+    if (!emoji || [...emoji].length > 8) return res.status(400).json({ error: "invalid_reaction" });
+    try {
+      const result = await pool.query(
+        `INSERT INTO message_reactions (message_id, user_id, emoji)
+         SELECT m.id, $3, $4 FROM messages m
+         JOIN conversations c ON c.id = m.conversation_id
+         WHERE m.id = $1 AND c.id = $2 AND (c.user_low = $3 OR c.user_high = $3) AND m.deleted_at IS NULL
+         ON CONFLICT DO NOTHING RETURNING message_id`,
+        [messageId, chatId, req.user.id, emoji]
+      );
+      if (!result.rows.length) {
+        const exists = await pool.query(
+          "SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.id = $2 AND (c.user_low = $3 OR c.user_high = $3) AND m.deleted_at IS NULL",
+          [messageId, chatId, req.user.id]
+        );
+        if (!exists.rows[0]) return res.status(404).json({ error: "message_not_found" });
+      }
+      try { onMessage({ chatId, message: { id: messageId }, eventType: "message_updated" }); } catch {}
+      res.json({ reacted: true, emoji });
+    } catch (error) { next(error); }
+  });
+
+  app.delete("/v1/chats/:chatId/messages/:messageId/reactions", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    const emoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim() : "";
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId) || !emoji) {
+      return res.status(400).json({ error: "invalid_reaction" });
+    }
+    try {
+      const result = await pool.query(
+        `DELETE FROM message_reactions r USING messages m, conversations c
+         WHERE r.message_id = m.id AND m.conversation_id = c.id
+           AND m.id = $1 AND c.id = $2 AND r.user_id = $3 AND r.emoji = $4
+           AND (c.user_low = $3 OR c.user_high = $3)`,
+        [messageId, chatId, req.user.id, emoji]
+      );
+      try { onMessage({ chatId, message: { id: messageId }, eventType: "message_updated" }); } catch {}
+      res.json({ removed: true, count: result.rowCount ?? 0 });
+    } catch (error) { next(error); }
+  });
+
+  app.post("/v1/chats/:chatId/messages/:messageId/forward", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    const targetChatId = String(req.body?.targetChatId ?? "");
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId) || !conversationIdPattern.test(targetChatId)) {
+      return res.status(400).json({ error: "invalid_forward_target" });
+    }
+    try {
+      const result = await pool.query(
+        `INSERT INTO messages (conversation_id, sender_user_id, body, forwarded_from_message_id)
+         SELECT target.id, $4, source.body, source.id
+         FROM messages source
+         JOIN conversations origin ON origin.id = source.conversation_id
+         JOIN conversations target ON target.id = $3
+         WHERE source.id = $1 AND origin.id = $2
+           AND (origin.user_low = $4 OR origin.user_high = $4)
+           AND (target.user_low = $4 OR target.user_high = $4)
+           AND source.deleted_at IS NULL
+         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt",
+                   forwarded_from_message_id AS "forwardedFromMessageId"`,
+        [messageId, chatId, targetChatId, req.user.id]
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: "message_or_target_not_found" });
+      await pool.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [targetChatId]);
+      try { onMessage({ chatId: targetChatId, message: result.rows[0] }); } catch {}
+      res.status(201).json({ message: result.rows[0] });
+    } catch (error) { next(error); }
+  });
+
+  app.post("/v1/users/:username/block", requireAuth, async (req, res, next) => {
+    const username = String(req.params.username ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) return res.status(400).json({ error: "invalid_username" });
+    try {
+      const target = await pool.query("SELECT id FROM users WHERE username = $1", [username]);
+      if (!target.rows[0]) return res.status(404).json({ error: "user_not_found" });
+      if (target.rows[0].id === req.user.id) return res.status(400).json({ error: "cannot_block_self" });
+      await pool.query(
+        "INSERT INTO user_blocks (blocker_user_id, blocked_user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        [req.user.id, target.rows[0].id]
+      );
+      res.json({ blocked: true, username });
+    } catch (error) { next(error); }
+  });
+
+  app.delete("/v1/users/:username/block", requireAuth, async (req, res, next) => {
+    const username = String(req.params.username ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) return res.status(400).json({ error: "invalid_username" });
+    try {
+      const result = await pool.query(
+        "DELETE FROM user_blocks b USING users u WHERE b.blocker_user_id = $1 AND b.blocked_user_id = u.id AND u.username = $2",
+        [req.user.id, username]
+      );
+      res.json({ blocked: false, removed: result.rowCount ?? 0 });
+    } catch (error) { next(error); }
+  });
+
+  app.post("/v1/chats/:chatId/messages/:messageId/report", requireAuth, messageLimiter, async (req, res, next) => {
+    const { chatId, messageId } = req.params;
+    const reason = String(req.body?.reason ?? "other");
+    const allowedReasons = new Set(["spam", "harassment", "impersonation", "other"]);
+    const details = typeof req.body?.details === "string" ? req.body.details.trim().slice(0, 500) : "";
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId) || !allowedReasons.has(reason)) {
+      return res.status(400).json({ error: "invalid_report" });
+    }
+    try {
+      const result = await pool.query(
+        `INSERT INTO message_reports (reporter_user_id, message_id, reason, details)
+         SELECT $1, m.id, $4, $5 FROM messages m
+         JOIN conversations c ON c.id = m.conversation_id
+         WHERE m.id = $2 AND c.id = $3 AND (c.user_low = $1 OR c.user_high = $1)
+           AND m.sender_user_id <> $1
+         ON CONFLICT (reporter_user_id, message_id) DO NOTHING
+         RETURNING id`,
+        [req.user.id, messageId, chatId, reason, details]
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: "report_not_created" });
+      res.status(201).json({ reported: true });
+    } catch (error) { next(error); }
+  });
+
+  app.get("/v1/me/privacy/read-receipts", requireAuth, async (req, res, next) => {
+    try {
+      const result = await pool.query("SELECT read_receipts_enabled AS enabled FROM users WHERE id = $1", [req.user.id]);
+      res.json({ enabled: result.rows[0]?.enabled !== false });
+    } catch (error) { next(error); }
+  });
+
+  app.put("/v1/me/privacy/read-receipts", requireAuth, async (req, res, next) => {
+    if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ error: "invalid_setting" });
+    try {
+      const result = await pool.query(
+        "UPDATE users SET read_receipts_enabled = $1 WHERE id = $2 RETURNING read_receipts_enabled AS enabled",
+        [req.body.enabled, req.user.id]
+      );
+      res.json({ enabled: result.rows[0]?.enabled === true });
+    } catch (error) { next(error); }
+  });
+
+
+
   // Ghostgram Stars are an internal app currency, not Telegram Stars or cash.
   app.get("/v1/me/stars", requireAuth, async (req, res, next) => {
     try {
