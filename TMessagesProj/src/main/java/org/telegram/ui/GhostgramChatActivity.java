@@ -37,7 +37,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     private final String username;
     private static final class Message {
         String id, body, senderUsername, createdAt, readAt, deliveredAt, editedAt, deletedAt, replyToMessageId, forwardedFromMessageId, reactionsText;
-        boolean mine;
+        boolean mine, likedByMe;
     }
     private final ArrayList<Message> messages = new ArrayList<>();
     private final Handler refreshHandler = new Handler(Looper.getMainLooper());
@@ -205,7 +205,9 @@ public class GhostgramChatActivity extends UniversalFragment {
                 JSONObject reaction = reactions.optJSONObject(i);
                 if (reaction == null) continue;
                 if (summary.length() > 0) summary.append("  ");
-                summary.append(reaction.optString("emoji", "👍")).append(" ").append(reaction.optInt("count", 0));
+                String emoji = reaction.optString("emoji", "👍");
+                summary.append(emoji).append(" ").append(reaction.optInt("count", 0));
+                if ("👍".equals(emoji) && reaction.optBoolean("reactedByMe", false)) message.likedByMe = true;
             }
             message.reactionsText = summary.toString();
         }
@@ -327,7 +329,7 @@ public class GhostgramChatActivity extends UniversalFragment {
         if (context == null) return;
         java.util.ArrayList<String> actions = new java.util.ArrayList<>();
         actions.add("Reply");
-        actions.add("React 👍");
+        actions.add(message.likedByMe ? "Remove 👍" : "React 👍");
         actions.add("Forward");
         if (message.mine && (message.deletedAt == null || message.deletedAt.isEmpty())) {
             actions.add("Edit");
@@ -344,6 +346,8 @@ public class GhostgramChatActivity extends UniversalFragment {
                         showComposer();
                     } else if ("React 👍".equals(action)) {
                         reactToMessage(message.id);
+                    } else if ("Remove 👍".equals(action)) {
+                        removeReaction(message.id);
                     } else if ("Forward".equals(action)) {
                         showForwardDialog(message.id);
                     } else if ("Edit".equals(action)) {
@@ -395,6 +399,14 @@ public class GhostgramChatActivity extends UniversalFragment {
         JSONObject payload = new JSONObject();
         try { payload.put("emoji", "👍"); } catch (Exception ignore) {}
         request("POST", "/v1/chats/" + chatId + "/messages/" + messageId + "/reactions", payload, response -> loadMessages());
+    }
+
+
+    private void removeReaction(String messageId) {
+        JSONObject payload = new JSONObject();
+        try { payload.put("emoji", "👍"); } catch (Exception ignore) {}
+        request("DELETE", "/v1/chats/" + chatId + "/messages/" + messageId + "/reactions",
+                payload, response -> loadMessages());
     }
 
     private void reportMessage(String messageId) {
