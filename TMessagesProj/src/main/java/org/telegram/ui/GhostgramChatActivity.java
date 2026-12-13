@@ -41,9 +41,11 @@ public class GhostgramChatActivity extends UniversalFragment {
     private final Handler refreshHandler = new Handler(Looper.getMainLooper());
     private boolean loading;
     private boolean resumed;
+    private boolean silentRefresh;
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
             if (resumed) {
+                silentRefresh = true;
                 loadMessages();
                 refreshHandler.postDelayed(this, 7000);
             }
@@ -202,8 +204,12 @@ public class GhostgramChatActivity extends UniversalFragment {
             AndroidUtilities.runOnUIThread(() -> {
                 loading = false;
                 listView.adapter.update(true);
-                if (finalError != null) showError(finalError);
-                else if (callback != null) callback.done(finalResult);
+                if (finalError != null) {
+                    if (!silentRefresh) showError(finalError);
+                } else if (callback != null) {
+                    callback.done(finalResult);
+                }
+                silentRefresh = false;
             });
         });
     }
