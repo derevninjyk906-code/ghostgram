@@ -24,6 +24,7 @@ const premiumCallsMigration = await readFile(new URL("../db/migrations/004_ghost
 const giftCraftingMigration = await readFile(new URL("../db/migrations/005_gift_crafting.sql", import.meta.url), "utf8");
 const nftVisualsMigration = await readFile(new URL("../db/migrations/006_nft_visual_metadata.sql", import.meta.url), "utf8");
 const nftCollectionsMigration = await readFile(new URL("../db/migrations/007_nft_collections_expansion.sql", import.meta.url), "utf8");
+const chatControlsMigration = await readFile(new URL("../db/migrations/008_chat_controls.sql", import.meta.url), "utf8");
 await pool.query(schema);
 await pool.query(starsMigration);
 await pool.query(messagingMigration);
@@ -31,6 +32,7 @@ await pool.query(premiumCallsMigration);
 await pool.query(giftCraftingMigration);
 await pool.query(nftVisualsMigration);
 await pool.query(nftCollectionsMigration);
+await pool.query(chatControlsMigration);
 
 const server = createServer();
 const realtime = attachRealtime(server, { pool, jwtSecret: process.env.JWT_SECRET });
