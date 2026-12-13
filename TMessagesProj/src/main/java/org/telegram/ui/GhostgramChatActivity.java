@@ -103,6 +103,9 @@ public class GhostgramChatActivity extends UniversalFragment {
     private String currentUserId() {
         return ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_account", Context.MODE_PRIVATE).getString("user_uuid", "");
     }
+    private String currentUsername() {
+        return ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_account", Context.MODE_PRIVATE).getString("username", "");
+    }
     private String formatTime(String value) {
         if (value == null || value.length() < 16) return "";
         return value.substring(11, 16);
@@ -143,8 +146,11 @@ public class GhostgramChatActivity extends UniversalFragment {
                 message.body = body;
                 message.senderUsername = row.optString("senderUsername", "");
                 message.createdAt = row.optString("createdAt", "");
-                message.readAt = row.optString("readAt", "");
-                message.mine = row.optString("senderUserId", "").equals(currentUserId());
+                message.readAt = row.isNull("readAt") ? "" : row.optString("readAt", "");
+                String senderId = row.optString("senderUserId", "");
+                String senderName = row.optString("senderUsername", "");
+                message.mine = (!currentUserId().isEmpty() && senderId.equals(currentUserId()))
+                        || (!currentUsername().isEmpty() && senderName.equalsIgnoreCase(currentUsername()));
                 messages.add(message);
             }
         }
