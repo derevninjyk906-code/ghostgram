@@ -36,7 +36,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     private final String chatId;
     private final String username;
     private static final class Message {
-        String body, senderUsername, createdAt, readAt;
+        String id, body, senderUsername, createdAt, readAt, deliveredAt, editedAt, deletedAt, replyToMessageId;
         boolean mine;
     }
     private final ArrayList<Message> messages = new ArrayList<>();
@@ -47,6 +47,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     private boolean hasMoreMessages;
     private boolean loadingOlder;
     private String nextCursor;
+    private String replyToMessageId;
     private GhostgramRealtimeClient realtimeClient;
     private final Runnable refreshRunnable = new Runnable() {
         @Override public void run() {
@@ -86,6 +87,7 @@ public class GhostgramChatActivity extends UniversalFragment {
         items.add(UItem.asButton(2, loading ? "Updating…" : "Refresh messages"));
         if (hasMoreMessages) items.add(UItem.asButton(5, loadingOlder ? "Loading older messages…" : "Load older messages"));
         items.add(UItem.asButton(4, "Start audio call"));
+        items.add(UItem.asButton(6, "Block @" + username));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader("Conversation"));
         if (messages.isEmpty()) items.add(UItem.asButton(3, loading ? "Loading messages…" : "No messages yet"));
@@ -93,9 +95,17 @@ public class GhostgramChatActivity extends UniversalFragment {
             Message message = messages.get(i);
             String sender = message.mine ? "You" : (message.senderUsername.isEmpty() ? "@" + username : "@" + message.senderUsername);
             String time = formatTime(message.createdAt);
-            String receipt = message.mine && message.readAt != null && !message.readAt.isEmpty() ? " · Read ✓✓" : "";
-            String heading = sender + (time.isEmpty() ? "" : " · " + time) + receipt;
-            items.add(UItem.asButton(100 + i, heading + "\n" + message.body));
+            String receipt = "";
+            if (message.mine) {
+                if (message.readAt != null && !message.readAt.isEmpty()) receipt = " · Read ✓✓";
+                else if (message.deliveredAt != null && !message.deliveredAt.isEmpty()) receipt = " · Delivered ✓";
+                else receipt = " · Sent ✓";
+            }
+            String edited = message.editedAt == null || message.editedAt.isEmpty() ? "" : " · edited";
+            String heading = sender + (time.isEmpty() ? "" : " · " + time) + edited + receipt;
+            String body = message.replyToMessageId == null || message.replyToMessageId.isEmpty()
+                    ? message.body : "↳ Reply\n" + message.body;
+            items.add(UItem.asButton(100 + i, heading + "\n" + body));
         }
     }
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
@@ -103,8 +113,13 @@ public class GhostgramChatActivity extends UniversalFragment {
         else if (item.id == 2) loadMessages();
         else if (item.id == 5) loadOlderMessages();
         else if (item.id == 4) presentFragment(new GhostgramCallActivity(username));
+        else if (item.id == 6) confirmBlock();
     }
-    @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
+    @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
+        if (item.id < 100 || item.id >= 100 + messages.size()) return false;
+        showMessageActions(messages.get(item.id - 100));
+        return true;
+    }
 
     private void startRealtime() {
         if (chatId == null || chatId.isEmpty()) return;
@@ -161,14 +176,23 @@ public class GhostgramChatActivity extends UniversalFragment {
             return;
         }
         JSONObject payload = new JSONObject();
-        try { payload.put("body", clean); } catch (Exception ignore) {}
+        try {
+            payload.put("body", clean);
+            if (replyToMessageId != null && !replyToMessageId.isEmpty()) payload.put("replyToMessageId", replyToMessageId);
+        } catch (Exception ignore) {}
+        replyToMessageId = null;
         request("POST", payload, response -> loadMessages());
     }
     private Message parseMessage(JSONObject row) {
         String body = row.optString("body", "");
         if (body.isEmpty()) return null;
         Message message = new Message();
+        message.id = row.optString("id", "");
         message.body = body;
+        message.deliveredAt = row.isNull("deliveredAt") ? "" : row.optString("deliveredAt", "");
+        message.editedAt = row.isNull("editedAt") ? "" : row.optString("editedAt", "");
+        message.deletedAt = row.isNull("deletedAt") ? "" : row.optString("deletedAt", "");
+        message.replyToMessageId = row.isNull("replyToMessageId") ? "" : row.optString("replyToMessageId", "");
         message.senderUsername = row.optString("senderUsername", "");
         message.createdAt = row.optString("createdAt", "");
         message.readAt = row.isNull("readAt") ? "" : row.optString("readAt", "");
@@ -279,6 +303,106 @@ public class GhostgramChatActivity extends UniversalFragment {
             });
         });
     }
+
+    private void showMessageActions(Message message) {
+        if (message == null || message.id == null || message.id.isEmpty()) return;
+        Context context = getParentActivity();
+        if (context == null) return;
+        java.util.ArrayList<String> actions = new java.util.ArrayList<>();
+        actions.add("Reply");
+        actions.add("React 👍");
+        if (message.mine && (message.deletedAt == null || message.deletedAt.isEmpty())) {
+            actions.add("Edit");
+            actions.add("Delete");
+        } else {
+            actions.add("Report");
+        }
+        new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle("Message")
+                .setItems(actions.toArray(new String[0]), (dialog, which) -> {
+                    String action = actions.get(which);
+                    if ("Reply".equals(action)) {
+                        replyToMessageId = message.id;
+                        showComposer();
+                    } else if ("React 👍".equals(action)) {
+                        reactToMessage(message.id);
+                    } else if ("Edit".equals(action)) {
+                        showEditDialog(message);
+                    } else if ("Delete".equals(action)) {
+                        confirmDelete(message.id);
+                    } else if ("Report".equals(action)) {
+                        reportMessage(message.id);
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void showEditDialog(Message message) {
+        Context context = getParentActivity();
+        if (context == null) return;
+        EditText input = new EditText(context);
+        input.setMinLines(2);
+        input.setMaxLines(5);
+        input.setText(message.body);
+        new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle("Edit message")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String body = input.getText().toString().trim();
+                    if (body.isEmpty() || body.length() > 4000) {
+                        showError("A message must contain between 1 and 4000 characters.");
+                        return;
+                    }
+                    JSONObject payload = new JSONObject();
+                    try { payload.put("body", body); } catch (Exception ignore) {}
+                    request("PATCH", "/v1/chats/" + chatId + "/messages/" + message.id, payload, response -> loadMessages());
+                }).show();
+    }
+
+    private void confirmDelete(String messageId) {
+        Context context = getParentActivity();
+        if (context == null) return;
+        new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle("Delete message?")
+                .setMessage("The message will be replaced with a deleted-message notice for both participants.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (dialog, which) ->
+                        request("DELETE", "/v1/chats/" + chatId + "/messages/" + messageId, null, response -> loadMessages()))
+                .show();
+    }
+
+    private void reactToMessage(String messageId) {
+        JSONObject payload = new JSONObject();
+        try { payload.put("emoji", "👍"); } catch (Exception ignore) {}
+        request("POST", "/v1/chats/" + chatId + "/messages/" + messageId + "/reactions", payload, response -> loadMessages());
+    }
+
+    private void reportMessage(String messageId) {
+        Context context = getParentActivity();
+        if (context == null) return;
+        String[] reasons = new String[] { "spam", "harassment", "impersonation", "violence", "other" };
+        new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle("Report message")
+                .setItems(reasons, (dialog, which) -> {
+                    JSONObject payload = new JSONObject();
+                    try { payload.put("reason", reasons[which]); } catch (Exception ignore) {}
+                    request("POST", "/v1/chats/" + chatId + "/messages/" + messageId + "/report", payload,
+                            response -> showError("Report submitted."));
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void confirmBlock() {
+        Context context = getParentActivity();
+        if (context == null) return;
+        new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle("Block @" + username + "?")
+                .setMessage("This prevents messages from being sent in this conversation. You can unblock later.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Block", (dialog, which) ->
+                        request("POST", "/v1/chats/" + chatId + "/block", null, response -> showError("User blocked.")))
+                .show();
+    }
+
     private void showError(String message) {
         Context context = getParentActivity();
         if (context == null) return;
