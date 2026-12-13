@@ -29,7 +29,7 @@ function publicUser(row) {
   };
 }
 
-export function createApp({ pool, env = process.env }) {
+export function createApp({ pool, env = process.env, onMessage = () => {} }) {
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
     throw new Error("JWT_SECRET must contain at least 32 characters");
   }
@@ -288,6 +288,7 @@ export function createApp({ pool, env = process.env }) {
       );
       await client.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [req.params.chatId]);
       await client.query("COMMIT");
+      try { onMessage({ chatId: req.params.chatId, message: inserted.rows[0] }); } catch (publishError) { console.error("Ghostgram realtime publish failed", publishError); }
       res.status(201).json({ message: inserted.rows[0] });
     } catch (error) {
       if (client) {
