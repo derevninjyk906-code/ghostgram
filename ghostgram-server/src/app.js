@@ -499,6 +499,23 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
     } catch (error) { next(error); }
   });
 
+  app.get("/v1/users/:username/block", requireAuth, async (req, res, next) => {
+    const username = String(req.params.username ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) return res.status(400).json({ error: "invalid_username" });
+    try {
+      const result = await pool.query(
+        `SELECT EXISTS (
+           SELECT 1 FROM user_blocks b JOIN users target ON target.id = b.blocked_user_id
+           WHERE b.blocker_user_id = $1 AND target.username = $2
+         ) AS blocked
+         FROM users WHERE username = $2`,
+        [req.user.id, username]
+      );
+      if (!result.rows[0]) return res.status(404).json({ error: "user_not_found" });
+      res.json({ blocked: result.rows[0].blocked === true });
+    } catch (error) { next(error); }
+  });
+
   app.post("/v1/users/:username/block", requireAuth, async (req, res, next) => {
     const username = String(req.params.username ?? "").trim().toLowerCase();
     if (!/^[a-z0-9_]{3,32}$/.test(username)) return res.status(400).json({ error: "invalid_username" });
