@@ -116,9 +116,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
     }
 
     private String baseUrl() {
-        return ApplicationLoader.applicationContext
-                .getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
-                .getString("base_url", "").trim();
+        return GhostgramApiConfig.getBaseUrl();
     }
 
     private void showCredentialsDialog(boolean register) {
