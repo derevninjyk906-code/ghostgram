@@ -1,4 +1,6 @@
 import pg from "pg";
+import { createServer } from "node:http";
+import { attachRealtime } from "./realtime.js";
 import { readFile } from "node:fs/promises";
 import { createApp } from "./app.js";
 
@@ -30,8 +32,11 @@ await pool.query(giftCraftingMigration);
 await pool.query(nftVisualsMigration);
 await pool.query(nftCollectionsMigration);
 
-const app = createApp({ pool });
-const server = app.listen(port, "0.0.0.0", () => {
+const server = createServer();
+const realtime = attachRealtime(server, { pool, jwtSecret: process.env.JWT_SECRET });
+const app = createApp({ pool, onMessage: realtime.publishMessage });
+server.on("request", app);
+server.listen(port, "0.0.0.0", () => {
   console.log(`Ghostgram API listening on port ${port}`);
 });
 
