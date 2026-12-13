@@ -45,6 +45,12 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 - `GET /v1/me/nfts` — lists NFTs owned by the signed-in account; requires a bearer token
 - `POST /v1/me/nfts/:nftId/transfer` — transfers an owned NFT to another username; requires a bearer token; body: `{ "username": "friend" }`
 - `POST /v1/admin/nfts/mint` — requires `X-Admin-Key`; body: `{ "username": "demo", "collectionSlug": "ghost-silver", "quantity": 1 }`
+- `POST /v1/admin/nfts/mint-all` — atomically grants each collection; requires `X-Admin-Key`.
+- `GET /v1/me/stars` — returns the authenticated account's internal Stars balance.
+- `POST /v1/admin/stars/grant` — grants internal Stars; requires `X-Admin-Key`.
+- `GET /v1/me/premium` — returns the authenticated account's Premium entitlement.
+- `POST /v1/admin/premium/grant` and `POST /v1/admin/premium/revoke` — admin-only Premium entitlement management.
+- `POST /v1/calls` and the `/v1/calls/:callId/*` routes — authenticated call setup, status and WebRTC signaling. Calls currently require foreground app use; reliable connectivity across restrictive networks still needs TURN and device testing.
 - `GET /v1/me/collectible-ids` — lists collectible IDs owned by the signed-in account
 - `POST /v1/me/gifts/:instanceId/transfer` — transfers an owned gift to another username; requires a bearer token; body: `{ "username": "friend" }`
 - `POST /v1/admin/collectible-ids/assign` — requires `X-Admin-Key`; body: `{ "username": "demo", "number": "+888 8888" }`.
@@ -59,7 +65,7 @@ For an existing Docker volume, apply migrations explicitly after updating the re
 docker compose exec -T db psql -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 < db/migrations/002_ghostgram_stars.sql
 ```
 
-The migration is safe to re-run. Back up the database before applying migrations to a real installation.
+The migration is safe to re-run. Back up the database before applying migrations to a real installation. Apply the remaining migrations in numeric order as well: `003_ghostgram_messaging.sql`, `004_ghostgram_premium_calls.sql`, `005_gift_crafting.sql`, `006_nft_visual_metadata.sql`, and `007_nft_collections_expansion.sql`. The current server startup applies these migrations automatically for the configured database.
 
 For an existing database, also apply the direct-messaging migration:
 
@@ -99,7 +105,7 @@ The repository includes a Render Blueprint at the repository root. To create a t
 
 Important free-tier limitations: the web service sleeps after 15 minutes without inbound traffic and can take about a minute to wake. The free PostgreSQL database expires after 30 days and is only suitable for disposable test data. Do not use real personal information or rely on it for permanent accounts. No payment method is needed for this test setup; do not upgrade or add billing details.
 
-The API initializes its idempotent schema and Stars migration on startup. The generated admin key remains a server-side secret and must never be copied into the Android app or shared publicly.
+The API initializes its idempotent schema and migrations 002–007 on startup. The generated admin key remains a server-side secret and must never be copied into the Android app or shared publicly.
 
 
 ### NFT visual metadata
