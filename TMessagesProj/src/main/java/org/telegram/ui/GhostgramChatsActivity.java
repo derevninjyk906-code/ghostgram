@@ -32,7 +32,7 @@ public class GhostgramChatsActivity extends UniversalFragment {
     private static final String ACCOUNT_PREFS = "ghostgram_account";
     private static final String SERVER_PREFS = "ghostgram_server";
     private static final class Chat {
-        String id, username, ghostgramId, lastMessage;
+        String id, username, ghostgramId, lastMessage, lastMessageAt, lastMessageSender;
         int unread;
     }
     private final ArrayList<Chat> chats = new ArrayList<>();
@@ -61,6 +61,13 @@ public class GhostgramChatsActivity extends UniversalFragment {
                 Chat chat = chats.get(i);
                 String subtitle = chat.lastMessage == null || chat.lastMessage.isEmpty()
                         ? chat.ghostgramId : chat.lastMessage;
+                if (chat.lastMessage != null && !chat.lastMessage.isEmpty()) {
+                    String prefix = chat.lastMessageSender == null || chat.lastMessageSender.isEmpty()
+                            ? "" : (chat.lastMessageSender.equalsIgnoreCase(currentUsername()) ? "You: " : "@" + chat.lastMessageSender + ": ");
+                    subtitle = prefix + chat.lastMessage;
+                    String time = formatTime(chat.lastMessageAt);
+                    if (!time.isEmpty()) subtitle = time + " · " + subtitle;
+                }
                 String title = "@" + chat.username + (chat.unread > 0 ? " · " + chat.unread + " unread" : "");
                 items.add(UItem.asButton(100 + i, title + (subtitle == null || subtitle.isEmpty() ? "" : "\n" + subtitle)));
             }
@@ -88,6 +95,16 @@ public class GhostgramChatsActivity extends UniversalFragment {
     private String token() {
         return ApplicationLoader.applicationContext.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE)
                 .getString("access_token", "");
+    }
+
+    private String currentUsername() {
+        return ApplicationLoader.applicationContext.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE)
+                .getString("username", "");
+    }
+
+    private String formatTime(String value) {
+        if (value == null || value.length() < 16) return "";
+        return value.substring(11, 16);
     }
 
     private void checkActiveCall() {
@@ -194,6 +211,8 @@ public class GhostgramChatsActivity extends UniversalFragment {
                 chat.username = row.optString("username", "unknown");
                 chat.ghostgramId = row.optString("ghostgramId", "");
                 chat.lastMessage = row.optString("lastMessage", "");
+                chat.lastMessageAt = row.optString("lastMessageAt", "");
+                chat.lastMessageSender = row.optString("lastMessageSenderUsername", "");
                 chat.unread = row.optInt("unreadCount", 0);
                 if (!chat.id.isEmpty()) chats.add(chat);
             }
