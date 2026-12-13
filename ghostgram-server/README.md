@@ -5,7 +5,7 @@ This is the first independent backend slice for Ghostgram. It is separate from T
 ## Current scope
 
 - Account registration with username and password.
-- Authenticated one-to-one chats with message history, inbox ordering and read receipts.
+- Authenticated one-to-one chats with cursor-paginated history, inbox ordering, authenticated WebSocket delivery, delivery/read receipts, replies, forwards, reactions, message editing/deletion, blocking, reporting and read-receipt privacy controls.
 - Login by username **or Ghostgram virtual ID** plus password.
 - Automatically assigned internal virtual IDs in either the `+1 1234 5678` or `+44 1234 5678` display format.
 - Admin-only assignment of collectible IDs such as `+888 8888`, with atomic conflict protection.
@@ -29,7 +29,7 @@ Requirements: Docker Engine and Docker Compose v2.
 4. Start both services: `docker compose up -d --build`.
 5. Check `http://localhost:8080/health`; the response must contain `ok: true`. The API port is bound to localhost by default; place a TLS reverse proxy in front before exposing it publicly.
 
-The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The API applies the base schema and migrations 002–007 automatically before it begins accepting requests, including when an existing database volume is reused. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL` to its connection string (using the same database password), then run `npm install` and `npm run dev`. In Compose, the API's `DATABASE_URL` is generated from `POSTGRES_PASSWORD` and the internal database hostname.
+The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is kept in the `ghostgram_pgdata` volume. The API applies the base schema and migrations 002–008 automatically before it begins accepting requests, including when an existing database volume is reused. For local development without Docker, start PostgreSQL separately, set `DATABASE_URL` to its connection string (using the same database password), then run `npm install` and `npm run dev`. In Compose, the API's `DATABASE_URL` is generated from `POSTGRES_PASSWORD` and the internal database hostname.
 
 ## API
 
@@ -38,8 +38,15 @@ The Compose stack starts PostgreSQL and the Ghostgram API. PostgreSQL data is ke
 - `GET /v1/me` — requires `Authorization: Bearer <token>`
 - `GET /v1/chats` — authenticated inbox with last message, last sender, timestamp and unread count.
 - `POST /v1/chats` — open or create a direct chat by username or Ghostgram ID; body: `{ "username": "friend" }`.
-- `GET /v1/chats/:chatId/messages` — latest 50 messages including sender username, timestamp and read receipt; marks received messages as read.
-- `POST /v1/chats/:chatId/messages` — send a message; body: `{ "body": "Hello" }`; 1–4,000 characters; response includes message ID and timestamp.
+- `GET /v1/chats/:chatId/messages` — latest 50 messages; pass `?before=<messageId>` to page backwards. Returns `hasMore` and `nextCursor`; marks received messages delivered and, when enabled, read.
+- `POST /v1/chats/:chatId/messages` — send a message; body: `{ "body": "Hello", "replyToMessageId": "<optional-id>" }`; 1–4,000 characters.
+- `PATCH /v1/chats/:chatId/messages/:messageId` and `DELETE` on the same path — edit or soft-delete your own message within 48 hours.
+- `POST /v1/chats/:chatId/messages/:messageId/reactions` and `DELETE` on the same path — add/remove an emoji reaction.
+- `POST /v1/chats/:chatId/messages/:messageId/forward` — forward a visible message to another conversation; body: `{ "targetChatId": "<chat-id>" }`.
+- `GET /v1/me/privacy/read-receipts` and `PUT` — read or update the authenticated account's read-receipt setting; body: `{ "enabled": true }`.
+- `GET /v1/users/:username/block`, `POST`, and `DELETE` — inspect, block, or unblock a user.
+- `POST /v1/chats/:chatId/messages/:messageId/report` — report a message with reason `spam`, `harassment`, `impersonation`, or `other`.
+- `/v1/ws` — authenticated WebSocket. Send `{ "type": "subscribe", "chatId": "<chat-id>" }`; subscription is accepted only for conversation participants. New messages and message updates are delivered as events.
 - `GET /v1/gifts/catalog`
 - `GET /v1/me/gifts` — requires a bearer token; returns the signed-in user's gift inventory
 - `GET /v1/nfts/collections` — lists NFT collections and minted supply
@@ -66,7 +73,7 @@ For an existing Docker volume, apply migrations explicitly after updating the re
 docker compose exec -T db psql -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 < db/migrations/002_ghostgram_stars.sql
 ```
 
-The migration is safe to re-run. Back up the database before applying migrations to a real installation. Apply the remaining migrations in numeric order as well: `003_ghostgram_messaging.sql`, `004_ghostgram_premium_calls.sql`, `005_gift_crafting.sql`, `006_nft_visual_metadata.sql`, and `007_nft_collections_expansion.sql`. The current server startup applies these migrations automatically for the configured database.
+The migration is safe to re-run. Back up the database before applying migrations to a real installation. Apply the remaining migrations in numeric order as well: `003_ghostgram_messaging.sql`, `004_ghostgram_premium_calls.sql`, `005_gift_crafting.sql`, `006_nft_visual_metadata.sql`, `007_nft_collections_expansion.sql`, and `008_chat_controls.sql`. The current server startup applies these migrations automatically for the configured database.
 
 For an existing database, also apply the direct-messaging migration:
 
@@ -106,7 +113,7 @@ The repository includes a Render Blueprint at the repository root. To create a t
 
 Important free-tier limitations: the web service sleeps after 15 minutes without inbound traffic and can take about a minute to wake. The free PostgreSQL database expires after 30 days and is only suitable for disposable test data. Do not use real personal information or rely on it for permanent accounts. No payment method is needed for this test setup; do not upgrade or add billing details.
 
-The API initializes its idempotent schema and migrations 002–007 on startup. The generated admin key remains a server-side secret and must never be copied into the Android app or shared publicly.
+The API initializes its idempotent schema and migrations 002–008 on startup. The generated admin key remains a server-side secret and must never be copied into the Android app or shared publicly.
 
 
 ### NFT visual metadata
