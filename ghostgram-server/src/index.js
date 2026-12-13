@@ -1,55 +1,155 @@
 import pg from "pg";
 import { createServer } from "node:http";
-import { attachRealtime } from "./realtime.js";
 import { readFile } from "node:fs/promises";
+import { attachRealtime } from "./realtime.js";
 import { createApp } from "./app.js";
 
 const { Pool } = pg;
 const port = Number(process.env.PORT ?? 8080);
 const databaseUrl = process.env.DATABASE_URL;
+const jwtSecret = process.env.JWT_SECRET;
+const adminApiKey = process.env.ADMIN_API_KEY;
 
 if (!databaseUrl) throw new Error("DATABASE_URL is required");
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a valid TCP port");
+if (!jwtSecret || jwtSecret.length < 32) throw new Error("JWT_SECRET must contain at least 32 characters");
+if (!adminApiKey || adminApiKey.length < 32) throw new Error("ADMIN_API_KEY must contain at least 32 characters");
 
 const pool = new Pool({
   connectionString: databaseUrl,
-  ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : false
+  ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : false,
+  max: Number(process.env.DB_POOL_MAX ?? 10),
+  connectionTimeoutMillis: 10000,
+  idleTimeoutMillis: 30000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
+  statement_timeout: 15000,
+  query_timeout: 20000
 });
 
-// Apply idempotent schema and migrations before accepting traffic. This makes
-// fresh hosted Postgres instances self-initializing without a shell/SSH step.
-const schema = await readFile(new URL("../db/schema.sql", import.meta.url), "utf8");
-const starsMigration = await readFile(new URL("../db/migrations/002_ghostgram_stars.sql", import.meta.url), "utf8");
-const messagingMigration = await readFile(new URL("../db/migrations/003_ghostgram_messaging.sql", import.meta.url), "utf8");
-const premiumCallsMigration = await readFile(new URL("../db/migrations/004_ghostgram_premium_calls.sql", import.meta.url), "utf8");
-const giftCraftingMigration = await readFile(new URL("../db/migrations/005_gift_crafting.sql", import.meta.url), "utf8");
-const nftVisualsMigration = await readFile(new URL("../db/migrations/006_nft_visual_metadata.sql", import.meta.url), "utf8");
-const nftCollectionsMigration = await readFile(new URL("../db/migrations/007_nft_collections_expansion.sql", import.meta.url), "utf8");
-const chatControlsMigration = await readFile(new URL("../db/migrations/008_chat_controls.sql", import.meta.url), "utf8");
-await pool.query(schema);
-await pool.query(starsMigration);
-await pool.query(messagingMigration);
-await pool.query(premiumCallsMigration);
-await pool.query(giftCraftingMigration);
-await pool.query(nftVisualsMigration);
-await pool.query(nftCollectionsMigration);
-await pool.query(chatControlsMigration);
-
-const server = createServer();
-const realtime = attachRealtime(server, { pool, jwtSecret: process.env.JWT_SECRET });
-const app = createApp({ pool, onMessage: realtime.publishMessage });
-server.on("request", app);
-server.listen(port, "0.0.0.0", () => {
-  console.log(`Ghostgram API listening on port ${port}`);
+// An idle Postgres connection can fail after a database restart. Always handle
+// pool-level errors so node-postgres does not emit an unhandled EventEmitter error.
+pool.on("error", error => {
+  console.error("Ghostgram idle database connection failed", error);
 });
 
-async function shutdown(signal) {
-  console.log(`Received ${signal}; shutting down Ghostgram API`);
-  realtime.close();
-  server.close(async () => {
-    await pool.end();
-    process.exit(0);
-  });
+const migrationFiles = [
+  "../db/schema.sql",
+  "../db/migrations/002_ghostgram_stars.sql",
+  "../db/migrations/003_ghostgram_messaging.sql",
+  "../db/migrations/004_ghostgram_premium_calls.sql",
+  "../db/migrations/005_gift_crafting.sql",
+  "../db/migrations/006_nft_visual_metadata.sql",
+  "../db/migrations/007_nft_collections_expansion.sql",
+  "../db/migrations/008_chat_controls.sql"
+];
+
+async function acquireDatabaseClient() {
+  let lastError;
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query("SELECT 1");
+        return client;
+      } catch (error) {
+        client.release(error);
+        throw error;
+      }
+    } catch (error) {
+      lastError = error;
+      if (attempt === 8) break;
+      const delayMs = Math.min(1000 * (2 ** (attempt - 1)), 10000);
+      console.warn(`Database is not ready (attempt ${attempt}/8); retrying in ${delayMs}ms`);
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+    }
+  }
+  throw new Error("Could not connect to PostgreSQL after 8 attempts", { cause: lastError });
 }
 
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+async function applyMigrations() {
+  const client = await acquireDatabaseClient();
+  let lockAcquired = false;
+  try {
+    // Serialize deploys so two instances cannot run DDL at the same time.
+    await client.query("SELECT pg_advisory_lock($1)", [7241902601]);
+    lockAcquired = true;
+    await client.query("BEGIN");
+    for (const file of migrationFiles) {
+      const sql = await readFile(new URL(file, import.meta.url), "utf8");
+      await client.query(sql);
+      console.log(`Database migration applied: ${file}`);
+    }
+    await client.query("COMMIT");
+    console.log("Ghostgram database schema is ready");
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch (rollbackError) {
+      console.error("Database migration rollback failed", rollbackError);
+    }
+    throw error;
+  } finally {
+    if (lockAcquired) {
+      try {
+        await client.query("SELECT pg_advisory_unlock($1)", [7241902601]);
+      } catch (unlockError) {
+        console.error("Could not release database migration lock", unlockError);
+      }
+    }
+    client.release();
+  }
+}
+
+let realtime;
+let shuttingDown = false;
+let forceShutdownTimer;
+
+try {
+  await applyMigrations();
+
+  const server = createServer();
+  server.requestTimeout = 30000;
+  server.headersTimeout = 35000;
+  server.keepAliveTimeout = 5000;
+  server.maxRequestsPerSocket = 1000;
+
+  realtime = attachRealtime(server, { pool, jwtSecret });
+  const app = createApp({ pool, env: process.env, onMessage: realtime.publishMessage });
+  server.on("request", app);
+
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "0.0.0.0", () => {
+      server.removeListener("error", reject);
+      resolve();
+    });
+  });
+  console.log(`Ghostgram API listening on port ${port}`);
+
+  async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}; gracefully shutting down Ghostgram API`);
+
+    forceShutdownTimer = setTimeout(() => {
+      console.error("Graceful shutdown timed out; forcing open connections closed");
+      server.closeAllConnections?.();
+      realtime?.terminate();
+    }, 10000);
+    forceShutdownTimer.unref?.();
+
+    const httpClosed = new Promise(resolve => server.close(resolve));
+    const realtimeClosed = realtime?.close?.() ?? Promise.resolve();
+    await Promise.allSettled([httpClosed, realtimeClosed]);
+    await pool.end();
+    clearTimeout(forceShutdownTimer);
+    process.exitCode = 0;
+  }
+
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+} catch (error) {
+  console.error("Ghostgram startup failed; server was not opened", error);
+  try { realtime?.terminate(); } catch {}
+  await pool.end().catch(() => {});
+  process.exitCode = 1;
+}
