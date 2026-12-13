@@ -2,6 +2,8 @@ package org.telegram.ui;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 
 import org.json.JSONArray;
@@ -36,7 +38,21 @@ public class GhostgramChatsActivity extends UniversalFragment {
         int unread;
     }
     private final ArrayList<Chat> chats = new ArrayList<>();
+    private final Handler refreshHandler = new Handler(Looper.getMainLooper());
     private boolean loading;
+    private boolean resumed;
+    private boolean silentRefresh;
+    private final Runnable refreshRunnable = new Runnable() {
+        @Override public void run() {
+            if (resumed) {
+                if (!loading) {
+                    silentRefresh = true;
+                    loadChats();
+                }
+                refreshHandler.postDelayed(this, 15000);
+            }
+        }
+    };
 
     @Override protected boolean useSimpleActionBar() { return true; }
     @Override protected CharSequence getTitle() { return "Ghostgram Chats"; }
@@ -44,7 +60,17 @@ public class GhostgramChatsActivity extends UniversalFragment {
     @Override
     public void onResume() {
         super.onResume();
+        resumed = true;
         loadChats();
+        refreshHandler.removeCallbacks(refreshRunnable);
+        refreshHandler.postDelayed(refreshRunnable, 15000);
+    }
+
+    @Override
+    public void onPause() {
+        resumed = false;
+        refreshHandler.removeCallbacks(refreshRunnable);
+        super.onPause();
     }
 
     @Override
@@ -151,7 +177,8 @@ public class GhostgramChatsActivity extends UniversalFragment {
     private void request(String method, String path, JSONObject body, JsonCallback callback) {
         String base = baseUrl(), accessToken = token();
         if (base.isEmpty() || accessToken.isEmpty()) {
-            showError("Set the Ghostgram server address and sign in to your Ghostgram account first.");
+            if (!silentRefresh) showError("Set the Ghostgram server address and sign in to your Ghostgram account first.");
+            silentRefresh = false;
             return;
         }
         loading = true;
@@ -192,8 +219,12 @@ public class GhostgramChatsActivity extends UniversalFragment {
             AndroidUtilities.runOnUIThread(() -> {
                 loading = false;
                 listView.adapter.update(true);
-                if (finalError != null) showError(finalError);
-                else if (callback != null) callback.done(finalResult);
+                if (finalError != null) {
+                    if (!silentRefresh) showError(finalError);
+                } else if (callback != null) {
+                    callback.done(finalResult);
+                }
+                silentRefresh = false;
             });
         });
     }
