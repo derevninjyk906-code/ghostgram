@@ -85,8 +85,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
 
     private void refresh() {
         if (loading) return;
-        String base = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
-                .getString("base_url", "").trim();
+        String base = GhostgramApiConfig.getBaseUrl();
         String token = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_account", Context.MODE_PRIVATE)
                 .getString("access_token", "");
         if (base.isEmpty() || token.isEmpty()) {
@@ -140,8 +139,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
     private void loadNftCatalog() {
         if (catalogLoading) return;
         if (!collections.isEmpty()) { showNftCatalogDialog(); return; }
-        String base = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
-                .getString("base_url", "").trim();
+        String base = GhostgramApiConfig.getBaseUrl();
         if (base.isEmpty()) {
             showError("Configure the Ghostgram server first.");
             return;
@@ -415,8 +413,7 @@ public class GhostgramCollectiblesActivity extends UniversalFragment {
     }
 
     private void craft(String rarity) {
-        String base = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_server", Context.MODE_PRIVATE)
-                .getString("base_url", "").trim();
+        String base = GhostgramApiConfig.getBaseUrl();
         String token = ApplicationLoader.applicationContext.getSharedPreferences("ghostgram_account", Context.MODE_PRIVATE)
                 .getString("access_token", "");
         if (base.isEmpty() || token.isEmpty()) {
