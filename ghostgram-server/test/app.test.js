@@ -403,6 +403,7 @@ function createMessagingTestServer({ isMember = true } = {}) {
       calls.push({ scope: "pool", sql, params });
       if (sql.includes("FROM users WHERE id")) return { rows: [user] };
       if (sql.includes("FROM users WHERE lower(username)")) return { rows: [peer] };
+       if (sql.includes("FROM user_blocks")) return { rows: [] };
       if (sql.includes("FROM conversations WHERE id = $1 AND")) return { rows: isMember ? [{ id: chat.id }] : [] };
       if (sql.includes("UPDATE messages SET delivered_at")) return { rows: [], rowCount: 0 };
        if (sql.includes("UPDATE messages SET read_at")) return { rows: [], rowCount: 0 };
