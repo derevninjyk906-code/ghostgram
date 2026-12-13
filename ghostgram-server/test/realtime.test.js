@@ -19,6 +19,7 @@ function fixture() {
       if (sql.includes("SELECT user_low, user_high FROM conversations")) {
         return { rows: [{ user_low: "user-1", user_high: "user-2" }] };
       }
+      if (sql.includes("UPDATE messages SET delivered_at")) return { rows: [], rowCount: 1 };
       throw new Error("Unexpected query: " + sql);
     }
   };
