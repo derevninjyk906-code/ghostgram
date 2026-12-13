@@ -62,7 +62,7 @@ final class GhostgramRealtimeClient {
                         public void onTextMessage(WebSocket ws, String text) {
                             try {
                                 JSONObject event = new JSONObject(text);
-                                if ("new_message".equals(event.optString("type"))) {
+                                if ("new_message".equals(event.optString("type")) || "message_updated".equals(event.optString("type"))) {
                                     String chatId = event.optString("chatId", "");
                                     if (chatIds.contains(chatId) && listener != null) {
                                         handler.post(() -> listener.onNewMessage(chatId));
