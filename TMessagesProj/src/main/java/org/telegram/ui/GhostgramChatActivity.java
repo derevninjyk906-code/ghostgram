@@ -405,7 +405,7 @@ public class GhostgramChatActivity extends UniversalFragment {
     private void removeReaction(String messageId) {
         JSONObject payload = new JSONObject();
         try { payload.put("emoji", "👍"); } catch (Exception ignore) {}
-        request("DELETE", "/v1/chats/" + chatId + "/messages/" + messageId + "/reactions",
+        request("POST", "/v1/chats/" + chatId + "/messages/" + messageId + "/reactions/remove",
                 payload, response -> loadMessages());
     }
 
