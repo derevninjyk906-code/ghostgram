@@ -24,6 +24,7 @@ final class GhostgramRealtimeClient {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile boolean closed;
     private WebSocket socket;
+    private long reconnectDelayMs = 1000;
 
     GhostgramRealtimeClient(String baseUrl, String token, Set<String> chatIds, Listener listener) {
         String normalized = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
@@ -47,6 +48,8 @@ final class GhostgramRealtimeClient {
                     .addListener(new WebSocketAdapter() {
                         @Override
                         public void onConnected(WebSocket ws, java.util.Map<String, java.util.List<String>> headers) {
+                            handler.removeCallbacks(reconnectRunnable);
+                            reconnectDelayMs = 1000;
                             for (String chatId : chatIds) {
                                 try {
                                     JSONObject subscribe = new JSONObject();
@@ -93,7 +96,8 @@ final class GhostgramRealtimeClient {
     private void scheduleReconnect() {
         if (!closed) {
             handler.removeCallbacks(reconnectRunnable);
-            handler.postDelayed(reconnectRunnable, 5000);
+            handler.postDelayed(reconnectRunnable, reconnectDelayMs);
+            reconnectDelayMs = Math.min(reconnectDelayMs * 2, 30000);
         }
     }
 
