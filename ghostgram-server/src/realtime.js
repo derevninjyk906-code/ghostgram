@@ -218,13 +218,14 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     clearInterval(heartbeat);
     return new Promise(resolve => {
       let finished = false;
+      let forceTimer;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(forceTimer);
         resolve();
       };
-      const forceTimer = setTimeout(() => {
+      forceTimer = setTimeout(() => {
         for (const ws of wss.clients) ws.terminate();
         finish();
       }, 2500);
