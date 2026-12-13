@@ -4,6 +4,8 @@ services:
   - type: web
     name: ghostgram-api-test
     runtime: docker
+    branch: main
+    autoDeploy: true
     plan: free
     region: frankfurt
     dockerContext: ./ghostgram-server
