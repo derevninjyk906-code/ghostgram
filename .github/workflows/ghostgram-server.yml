@@ -75,6 +75,12 @@ jobs:
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/006_nft_visual_metadata.sql
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/007_nft_collections_expansion.sql
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/007_nft_collections_expansion.sql
+      - name: Apply Ghostgram chat controls migration (idempotency check)
+        env:
+          PGPASSWORD: ghostgram_test
+        run: |
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/008_chat_controls.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/008_chat_controls.sql
       - name: Verify starter gift catalog and Stars tables
         env:
           PGPASSWORD: ghostgram_test
@@ -85,6 +91,13 @@ jobs:
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('star_wallets','star_transactions')")" = "2"
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('conversations','messages')")" = "2"
           test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('premium_entitlements','calls','call_signals')")" = "3"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('message_reactions','user_blocks','message_reports')")" = "3"
+          test "$(psql -h localhost -U ghostgram -d ghostgram -Atc "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='messages' AND column_name IN ('delivered_at','edited_at','deleted_at','reply_to_message_id','forwarded_from_message_id')")" = "5"
+      - name: Check Node.js entry points
+        run: |
+          node --check src/index.js
+          node --check src/app.js
+          node --check src/realtime.js
       - name: Run tests
         run: npm test
       - name: Build API container image
