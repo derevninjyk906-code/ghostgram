@@ -129,8 +129,16 @@ public class GhostgramChatsActivity extends UniversalFragment {
     }
 
     private String formatTime(String value) {
-        if (value == null || value.length() < 16) return "";
-        return value.substring(11, 16);
+        if (value == null || value.isEmpty()) return "";
+        try {
+            java.text.SimpleDateFormat input = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", java.util.Locale.US);
+            java.util.Date date = input.parse(value);
+            if (date != null) {
+                return new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(date);
+            }
+        } catch (Exception ignore) {
+        }
+        return value.length() >= 16 ? value.substring(11, 16) : "";
     }
 
     private void checkActiveCall() {
