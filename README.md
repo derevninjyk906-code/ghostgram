@@ -1,21 +1,22 @@
 # Ghostgram for Android
 
-Ghostgram is an independently maintained messaging project built from an open-source Android messenger codebase. This repository contains the Android client and an early, separate API prototype; it does not yet provide a production hosted messaging service.
+Ghostgram is an independently maintained messaging project built from an open-source Android messenger codebase. The repository contains the Android client and a separate development API. It is not a production hosted messaging service.
 
-The project is being rebranded and developed with its own visual identity and product direction. It is not an official Telegram application and is not affiliated with Telegram.
+The project has its own visual identity and product direction. It is not an official Telegram application and is not affiliated with Telegram.
 
 ## Project status
 
 - Android client source code is maintained in this repository.
 - The application ID is `com.ghostgram.messenger`.
-- Ghostgram launcher branding is being introduced in the development branch.
-- An independent development API for accounts, virtual IDs, collectible gifts and an internal Ghostgram Stars balance is under `ghostgram-server/`; it is not yet connected to the Android client.
-- The inherited Telegram gift and wallet modules are not proof of Ghostgram backend support.
-- Builds and feature changes must be tested before being described as release-ready.
+- The development branch includes Ghostgram account, server configuration, direct-chat, Premium-status, gift-gallery, collectible-inventory and admin screens.
+- These Android screens call the separate API in `ghostgram-server/`; the integration still needs end-to-end testing on an emulator and a real Android device.
+- The API supports development accounts, virtual IDs, direct messages, internal Stars, Premium entitlements, collectible gifts, NFT collections and admin operations.
+- The inherited Telegram gift and wallet modules are separate from Ghostgram's own backend.
+- Builds and feature changes must pass CI and device validation before being described as release-ready.
 
-## Ghostgram backend prototype
+## Ghostgram backend
 
-The early Node.js + PostgreSQL API lives in [`ghostgram-server/`](ghostgram-server/README.md). It supports development account registration/login, internal virtual IDs, admin-assigned collectible IDs, an original gift catalog and a basic collectible inventory. It is not production-ready and is not yet wired into the Android app.
+The Node.js + PostgreSQL API lives in [`ghostgram-server/`](ghostgram-server/README.md). It is a separate service from Telegram's MTProto network. The Android app must be configured with the deployed API base URL under Settings → Ghostgram Server. The API is a development prototype, not a production service.
 
 ## Build on Windows
 
