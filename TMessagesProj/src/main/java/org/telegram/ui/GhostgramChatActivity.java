@@ -311,6 +311,7 @@ public class GhostgramChatActivity extends UniversalFragment {
                 loading = false;
                 listView.adapter.update(true);
                 if (finalError != null) {
+                    loadingOlder = false;
                     if (!silentRefresh) showError(finalError);
                 } else if (callback != null) {
                     callback.done(finalResult);
