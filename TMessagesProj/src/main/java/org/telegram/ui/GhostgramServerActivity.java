@@ -81,7 +81,7 @@ public class GhostgramServerActivity extends UniversalFragment {
     }
 
     private String getBaseUrl() {
-        return preferences().getString(KEY_URL, "").trim();
+        return GhostgramApiConfig.getBaseUrl();
     }
 
     private void showAddressEditor() {
