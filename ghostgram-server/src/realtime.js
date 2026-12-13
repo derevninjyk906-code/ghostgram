@@ -64,7 +64,7 @@ export function attachRealtime(server, { pool, jwtSecret }) {
             ws.send(JSON.stringify({ type: "error", error: "invalid_event" }));
             return;
           }
-          if (ws.subscriptions.size >= 25 && !ws.subscriptions.has(event.chatId)) {
+          if (ws.subscriptions.size >= 100 && !ws.subscriptions.has(event.chatId)) {
             ws.send(JSON.stringify({ type: "error", error: "subscription_limit" }));
             return;
           }
