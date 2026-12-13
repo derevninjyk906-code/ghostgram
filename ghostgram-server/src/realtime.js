@@ -97,7 +97,7 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     }
   });
 
-  function publishMessage({ chatId, message }) {
+  function publishMessage({ chatId, message, eventType = "new_message" }) {
     if (!CHAT_ID_PATTERN.test(chatId) || !message?.id) return;
     void pool.query(
       "SELECT user_low, user_high FROM conversations WHERE id = $1",
@@ -106,18 +106,30 @@ export function attachRealtime(server, { pool, jwtSecret }) {
       const conversation = result.rows[0];
       if (!conversation) return;
       const event = JSON.stringify({
-        type: "new_message",
+        type: eventType === "message_updated" ? "message_updated" : "new_message",
         chatId,
         messageId: message.id,
-        senderUserId: message.senderUserId,
-        createdAt: message.createdAt
+        senderUserId: message.senderUserId ?? null,
+        createdAt: message.createdAt ?? null
       });
+      let deliveredToRecipient = false;
       for (const userId of [conversation.user_low, conversation.user_high]) {
         const sockets = clientsByUser.get(userId);
         if (!sockets) continue;
         for (const ws of sockets) {
           if (ws.readyState === WebSocket.OPEN && ws.subscriptions.has(chatId)) {
             ws.send(event);
+            if (userId !== message.senderUserId) deliveredToRecipient = true;
+          }
+        }
+      }
+      if (deliveredToRecipient && eventType === "new_message") {
+        await pool.query("UPDATE messages SET delivered_at = COALESCE(delivered_at, NOW()) WHERE id = $1", [message.id]);
+        const senderSockets = clientsByUser.get(message.senderUserId);
+        if (senderSockets) {
+          const receipt = JSON.stringify({ type: "message_updated", chatId, messageId: message.id });
+          for (const ws of senderSockets) {
+            if (ws.readyState === WebSocket.OPEN && ws.subscriptions.has(chatId)) ws.send(receipt);
           }
         }
       }
