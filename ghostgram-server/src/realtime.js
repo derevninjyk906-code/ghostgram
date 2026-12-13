@@ -102,7 +102,7 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     void pool.query(
       "SELECT user_low, user_high FROM conversations WHERE id = $1",
       [chatId]
-    ).then(result => {
+    ).then(async result => {
       const conversation = result.rows[0];
       if (!conversation) return;
       const event = JSON.stringify({
