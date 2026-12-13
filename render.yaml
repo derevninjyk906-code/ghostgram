@@ -1,0 +1,30 @@
+# Render Blueprint for a disposable Ghostgram test deployment.
+# Free Postgres expires after 30 days; use only throwaway test accounts/data.
+services:
+  - type: web
+    name: ghostgram-api-test
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerContext: ./ghostgram-server
+    dockerfilePath: ./ghostgram-server/Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ghostgram-db-test
+          property: connectionString
+      - key: DATABASE_SSL
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_API_KEY
+        generateValue: true
+
+databases:
+  - name: ghostgram-db-test
+    databaseName: ghostgram
+    user: ghostgram
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"
