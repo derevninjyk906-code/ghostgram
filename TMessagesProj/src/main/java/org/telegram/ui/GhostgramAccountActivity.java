@@ -206,6 +206,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
                     preferences().edit()
                             .putString(KEY_TOKEN, token)
                             .putString(KEY_USERNAME, user.optString("username", login))
+                            .putString("user_uuid", user.optString("id", ""))
                             .putString(KEY_ID, user.optString("ghostgramId", ""))
                             .apply();
                     success = true;
@@ -269,6 +270,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
                     JSONObject user = response.getJSONObject("user");
                     preferences().edit()
                             .putString(KEY_USERNAME, user.optString("username", ""))
+                            .putString("user_uuid", user.optString("id", ""))
                             .putString(KEY_ID, user.optString("ghostgramId", ""))
                             .apply();
                     String balanceText = "Stars balance: not loaded";
