@@ -236,24 +236,42 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       );
       if (!membership.rows[0]) return res.status(404).json({ error: "chat_not_found" });
 
-      await pool.query(
-        "UPDATE messages SET read_at = NOW() WHERE conversation_id = $1 AND sender_user_id <> $2 AND read_at IS NULL",
-        [req.params.chatId, req.user.id]
-      );
+      const beforeId = String(req.query.before ?? "").trim();
+      if (beforeId && !conversationIdPattern.test(beforeId)) {
+        return res.status(400).json({ error: "invalid_message_cursor" });
+      }
+      if (!beforeId) {
+        await pool.query(
+          "UPDATE messages SET read_at = NOW() WHERE conversation_id = $1 AND sender_user_id <> $2 AND read_at IS NULL",
+          [req.params.chatId, req.user.id]
+        );
+      }
       const result = await pool.query(
         `SELECT recent.id, recent.sender_user_id AS "senderUserId",
                 sender.username AS "senderUsername", recent.body,
                 recent.created_at AS "createdAt", recent.read_at AS "readAt"
          FROM (
            SELECT id, sender_user_id, body, created_at, read_at
-           FROM messages WHERE conversation_id = $1
-           ORDER BY created_at DESC, id DESC LIMIT 50
+           FROM messages
+           WHERE conversation_id = $1
+             AND ($2::uuid IS NULL OR (created_at, id) < (
+               SELECT cursor.created_at, cursor.id FROM messages cursor
+               WHERE cursor.id = $2::uuid AND cursor.conversation_id = $1
+             ))
+           ORDER BY created_at DESC, id DESC LIMIT 51
          ) recent
          JOIN users sender ON sender.id = recent.sender_user_id
-         ORDER BY recent.created_at ASC, recent.id ASC`,
-        [req.params.chatId]
+         ORDER BY recent.created_at DESC, recent.id DESC`,
+        [req.params.chatId, beforeId || null]
       );
-      res.json({ messages: result.rows });
+      const hasMore = result.rows.length > 50;
+      const page = result.rows.slice(0, 50).reverse();
+      const oldest = page[0];
+      res.json({
+        messages: page,
+        hasMore,
+        nextCursor: hasMore && oldest ? oldest.id : null
+      });
     } catch (error) {
       next(error);
     }
