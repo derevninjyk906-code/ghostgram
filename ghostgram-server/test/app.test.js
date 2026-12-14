@@ -875,7 +875,7 @@ test("account deletion requires password confirmation and removes account-linked
     method: "DELETE", headers, body: JSON.stringify({ password })
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { deleted: true, accountDataDeleted: true });
+  assert.deepEqual(await response.json(), { deleted: true, accountDataDeleted: true, backupCopiesMayExpireSeparately: true });
   assert.equal(deleted, true);
   assert.equal(revokedUserId, user.id);
   assert.equal(statements.some(x => x.sql.includes("DELETE FROM gift_transfers")), true);
