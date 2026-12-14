@@ -75,3 +75,18 @@ The plaintext API must not be disabled until a reviewed Android encryption imple
 - The current backend stores message text in `messages.body`; HTTPS alone is transport encryption, not E2EE.
 - The inherited Android `SecretChatHelper` implements Telegram's MTProto secret-chat flow and is not wired to Ghostgram's custom REST/WebSocket API. It must not be presented as Ghostgram E2EE.
 - The selected cryptographic library and wire format have not yet been approved.
+
+
+## Metadata minimization
+
+The companion policy in [privacy-metadata-policy.md](./privacy-metadata-policy.md) defines the project-wide data inventory, minimization, retention, deletion, and release gates. Apply it to HTTP routes, WebSocket events, database records, push payloads, logs, backups, hosting providers, and third-party SDKs.
+
+For E2EE messaging specifically:
+- Keep message contents and attachment contents encrypted on the sender device.
+- Do not add server-side plaintext previews, search, content analytics, or message-body logging.
+- Use generic push notifications by default.
+- Keep only the routing state required for delivery and multi-device operation; document who can observe it and for how long.
+- Do not add presence, last-seen, contact uploads, location collection, device fingerprinting, or persistent raw-IP logs as defaults.
+- Preserve proportionate authentication, rate limiting, and abuse reporting; metadata minimization is not a promise of untraceability.
+
+No "zero metadata" or "absolute anonymity" claim is permitted. Network and timing metadata may remain visible to the service, hosting provider, network operator, or push provider depending on the deployment.
