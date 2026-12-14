@@ -389,7 +389,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       );
       await client.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [req.params.chatId]);
       await client.query("COMMIT");
-      try { onMessage({ chatId: req.params.chatId, message: inserted.rows[0] }); } catch (publishError) { console.error("Ghostgram realtime publish failed", publishError); }
+      try { onMessage({ chatId: req.params.chatId, message: inserted.rows[0] }); } catch (publishError) { console.error("Ghostgram realtime publish failed", publishError.code ?? publishError.name ?? "unknown_error"); }
       res.status(201).json({ message: inserted.rows[0] });
     } catch (error) {
       if (client) {
