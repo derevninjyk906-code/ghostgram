@@ -84,3 +84,24 @@ test("realtime publishes message notifications only to subscribed chat members",
   });
   assert.equal(third.readyState, WebSocket.OPEN);
 });
+
+
+test("logout revokes already-open realtime sockets for that user", async t => {
+  const f = fixture();
+  const sockets = [];
+  t.after(async () => {
+    for (const socket of sockets) {
+      if (socket.readyState === WebSocket.OPEN) socket.close();
+    }
+    await f.realtime.close();
+    await new Promise(resolve => f.server.close(resolve));
+  });
+  const socket = await connect(await f.url, "user-1");
+  sockets.push(socket);
+
+  const closed = once(socket, "close");
+  f.realtime.revokeUserSessions("user-1");
+  const [code, reason] = await closed;
+  assert.equal(code, 1008);
+  assert.equal(reason.toString(), "Session revoked");
+});
