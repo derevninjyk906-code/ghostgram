@@ -62,6 +62,10 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
   const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
 
+  // Apply a baseline quota to every API route; sensitive routes keep their stricter limits too.
+  const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false });
+  app.use("/v1", apiLimiter);
+
   app.get("/health", async (_req, res) => {
     try {
       await pool.query("SELECT 1");
