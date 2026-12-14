@@ -33,7 +33,7 @@ export function startMaintenance(pool, { intervalMs = MAINTENANCE_INTERVAL_MS, l
         logger.info?.("Ghostgram maintenance completed", result);
       }
     } catch (error) {
-      logger.error?.("Ghostgram maintenance failed", error);
+      logger.error?.("Ghostgram maintenance failed", error?.code ?? error?.name ?? "unknown_error");
     } finally {
       running = false;
     }
