@@ -800,3 +800,88 @@ test("logout revokes the current JWT immediately", async t => {
   });
   assert.equal(afterLogout.status, 401);
 });
+
+test("account deletion requires password confirmation and removes account-linked records", async t => {
+  const password = "correct-horse-battery";
+  const passwordHash = await bcrypt.hash(password, 4);
+  let deleted = false;
+  const statements = [];
+  const user = {
+    id: "00000000-0000-4000-8000-000000000001",
+    username: "delete_me",
+    password_hash: passwordHash,
+    ghostgram_id: "+1 1234 5678",
+    created_at: "2026-12-14T00:00:00.000Z",
+    token_version: 0
+  };
+  const pool = {
+    query: async sql => {
+      if (sql.includes("FROM users u") && sql.includes("password_hash")) {
+        return { rows: deleted ? [] : [user] };
+      }
+      if (sql.includes("SELECT id, username, ghostgram_id, created_at, token_version FROM users")) {
+        return { rows: deleted ? [] : [user] };
+      }
+      throw new Error("Unexpected pool query: " + sql);
+    },
+    connect: async () => ({
+      query: async (sql, params = []) => {
+        statements.push({ sql, params });
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("SELECT password_hash FROM users")) return { rows: [{ password_hash: passwordHash }] };
+        if (sql.includes("DELETE FROM users")) {
+          deleted = true;
+          return { rows: [{ id: user.id }] };
+        }
+        if (sql.includes("DELETE FROM gift_transfers") ||
+            sql.includes("DELETE FROM nft_transfers") ||
+            sql.includes("UPDATE collectible_id_assignments")) return { rows: [], rowCount: 0 };
+        throw new Error("Unexpected transaction query: " + sql);
+      },
+      release() {}
+    })
+  };
+  let revokedUserId = null;
+  const app = createApp({
+    pool,
+    onAccountDeleted: id => { revokedUserId = id; },
+    env: {
+      JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+      ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+    }
+  });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise(resolve => server.once("listening", resolve));
+  const url = "http://127.0.0.1:" + server.address().port;
+
+  const login = await fetch(url + "/v1/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ login: user.username, password })
+  });
+  assert.equal(login.status, 200);
+  const { token } = await login.json();
+  const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
+
+  const wrongPassword = await fetch(url + "/v1/me", {
+    method: "DELETE", headers, body: JSON.stringify({ password: "wrong-password" })
+  });
+  assert.equal(wrongPassword.status, 403);
+  assert.equal(deleted, false);
+  assert.equal(statements.includes("COMMIT"), false);
+
+  const response = await fetch(url + "/v1/me", {
+    method: "DELETE", headers, body: JSON.stringify({ password })
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { deleted: true, accountDataDeleted: true });
+  assert.equal(deleted, true);
+  assert.equal(revokedUserId, user.id);
+  assert.equal(statements.some(x => x.sql.includes("DELETE FROM gift_transfers")), true);
+  assert.equal(statements.some(x => x.sql.includes("DELETE FROM nft_transfers")), true);
+  assert.equal(statements.some(x => x.sql.includes("username_snapshot = 'deleted-user'")), true);
+
+  const after = await fetch(url + "/v1/me", { headers });
+  assert.equal(after.status, 401);
+});
