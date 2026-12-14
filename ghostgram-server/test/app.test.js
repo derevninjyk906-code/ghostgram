@@ -21,6 +21,25 @@ test("Ghostgram API rejects weak server secrets", () => {
 });
 
 
+test("baseline API rate limit rejects excess requests", async t => {
+  const app = createApp({
+    pool: { query: async () => ({ rows: [] }) },
+    env: {
+      JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+      ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+    }
+  });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise(resolve => server.once("listening", resolve));
+  const url = "http://127.0.0.1:" + server.address().port + "/v1/__rate_limit_probe__";
+  let last;
+  for (let index = 0; index < 241; index++) last = await fetch(url);
+  assert.equal(last.status, 429);
+  assert.match(last.headers.get("ratelimit"), /limit=240/i);
+});
+
+
 function createAssignmentTestServer({ reservationAllowed = true } = {}) {
   const calls = [];
   const user = { id: "user-1", username: "demo", ghostgram_id: "+1 1234 5678" };
