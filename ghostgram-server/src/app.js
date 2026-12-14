@@ -481,7 +481,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
   app.delete("/v1/chats/:chatId/messages/:messageId/reactions", requireAuth, messageLimiter, async (req, res, next) => {
     const { chatId, messageId } = req.params;
     const emoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim() : "";
-    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId) || !emoji) {
+    if (!conversationIdPattern.test(chatId) || !conversationIdPattern.test(messageId) || !emoji || [...emoji].length > 8) {
       return res.status(400).json({ error: "invalid_reaction" });
     }
     try {
