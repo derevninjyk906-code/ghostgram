@@ -716,7 +716,8 @@ test("logout immediately revokes the current token and all other sessions", asyn
     JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
     ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
   };
-  const app = createApp({ pool, env });
+  let revokedUserId = null;
+  const app = createApp({ pool, env, onSessionRevoked: id => { revokedUserId = id; } });
   const server = app.listen(0);
   t.after(() => server.close());
   await new Promise(resolve => server.once("listening", resolve));
@@ -730,6 +731,7 @@ test("logout immediately revokes the current token and all other sessions", asyn
   const logout = await fetch(url + "/v1/auth/logout", { method: "POST", headers });
   assert.equal(logout.status, 200);
   assert.deepEqual(await logout.json(), { loggedOut: true, sessionsRevoked: true });
+  assert.equal(revokedUserId, user.id);
 
   const after = await fetch(url + "/v1/me", { headers });
   assert.equal(after.status, 401);
