@@ -877,7 +877,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
 
   // Deterministic gift crafting: three owned gifts of one rarity become one
   // randomly selected gift of the next rarity. Legendary gifts cannot be upgraded.
-  const craftLimiter = rateLimit({ windowMs: 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false });
+  const craftLimiter = rateLimit({ windowMs: 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
   app.post("/v1/me/gifts/craft", requireAuth, craftLimiter, async (req, res, next) => {
     const inputRarity = String(req.body?.rarity ?? "").trim().toLowerCase();
     const nextRarity = { common: "rare", rare: "epic", epic: "legendary" }[inputRarity];
@@ -1087,9 +1087,9 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
   });
 
   const callIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  const callLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
-  const callSignalLimiter = rateLimit({ windowMs: 60 * 1000, limit: 180, standardHeaders: "draft-7", legacyHeaders: false });
-  const callPollLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false });
+  const callLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
+  const callSignalLimiter = rateLimit({ windowMs: 60 * 1000, limit: 180, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
+  const callPollLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
   const expireRingingCalls = () => pool.query("UPDATE calls SET status = 'missed', ended_at = NOW() WHERE status = 'ringing' AND created_at < NOW() - INTERVAL '60 seconds'");
 
   app.post("/v1/calls", requireAuth, callLimiter, async (req, res, next) => {
