@@ -23,11 +23,11 @@ function safeSend(ws, value) {
   }
   try {
     ws.send(typeof value === "string" ? value : JSON.stringify(value), error => {
-      if (error) console.warn("Ghostgram WebSocket send failed", error.message);
+      if (error) console.warn("Ghostgram WebSocket send failed", error.code ?? error.name ?? "unknown_error");
     });
     return true;
   } catch (error) {
-    console.warn("Ghostgram WebSocket send threw", error.message);
+    console.warn("Ghostgram WebSocket send threw", error.code ?? error.name ?? "unknown_error");
     return false;
   }
 }
@@ -140,7 +140,7 @@ export function attachRealtime(server, { pool, jwtSecret }) {
             ws.subscriptions.add(event.chatId);
             safeSend(ws, { type: "subscribed", chatId: event.chatId });
           } catch (error) {
-            console.error("Ghostgram WebSocket subscription query failed", error);
+            console.error("Ghostgram WebSocket subscription query failed", error.code ?? error.name ?? "unknown_error");
             safeSend(ws, { type: "error", error: "subscription_failed", chatId: event.chatId });
           }
         });
@@ -152,12 +152,12 @@ export function attachRealtime(server, { pool, jwtSecret }) {
           if (sockets.size === 0) clientsByUser.delete(userId);
         });
         ws.on("error", error => {
-          console.warn("Ghostgram WebSocket client error", error.message);
+          console.warn("Ghostgram WebSocket client error", error.code ?? error.name ?? "unknown_error");
         });
       });
     } catch (error) {
       if (!socket.destroyed) {
-        console.warn("Ghostgram WebSocket upgrade rejected", error.message);
+        console.warn("Ghostgram WebSocket upgrade rejected", error.code ?? error.name ?? "unknown_error");
         rejectUpgrade(socket);
       }
     }
@@ -199,9 +199,9 @@ export function attachRealtime(server, { pool, jwtSecret }) {
           for (const ws of senderSockets) {
             if (ws.subscriptions.has(chatId)) safeSend(ws, receipt);
           }
-        }).catch(error => console.error("Ghostgram delivery receipt update failed", error));
+        }).catch(error => console.error("Ghostgram delivery receipt update failed", error.code ?? error.name ?? "unknown_error"));
       }
-    }).catch(error => console.error("Ghostgram realtime lookup failed", error));
+    }).catch(error => console.error("Ghostgram realtime lookup failed", error.code ?? error.name ?? "unknown_error"));
   }
 
   function terminate() {
