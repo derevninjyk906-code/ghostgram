@@ -887,3 +887,52 @@ test("account deletion requires password confirmation and removes account-linked
   const after = await fetch(url + "/v1/me", { headers });
   assert.equal(after.status, 401);
 });
+
+
+test("blocking a user prevents new Ghostgram calls", async t => {
+  const caller = {
+    id: "11111111-1111-4111-8111-111111111111",
+    username: "caller",
+    ghostgram_id: "+1 1111 1111",
+    created_at: "2026-12-14T00:00:00.000Z",
+    token_version: 0
+  };
+  const recipient = { id: "22222222-2222-4222-8222-222222222222", username: "blocked_user" };
+  const statements = [];
+  const pool = {
+    query: async sql => {
+      if (sql.includes("SELECT id, username, ghostgram_id, created_at, token_version FROM users")) return { rows: [caller] };
+      if (sql.includes("UPDATE calls SET status = 'missed'")) return { rows: [] };
+      if (sql.includes("SELECT id, username FROM users WHERE lower(username)")) return { rows: [recipient] };
+      throw new Error("Unexpected pool query: " + sql);
+    },
+    connect: async () => ({
+      query: async sql => {
+        statements.push(sql);
+        if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rows: [] };
+        if (sql.includes("SELECT id FROM users WHERE id = ANY")) return { rows: [] };
+        if (sql.includes("FROM user_blocks")) return { rows: [{ blocked: true }] };
+        throw new Error("Unexpected transaction query: " + sql);
+      },
+      release() {}
+    })
+  };
+  const env = {
+    JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+    ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+  };
+  const app = createApp({ pool, env });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise(resolve => server.once("listening", resolve));
+  const token = jwt.sign({ sub: caller.id, ver: 0 }, env.JWT_SECRET, { expiresIn: "5m", issuer: "ghostgram" });
+  const response = await fetch("http://127.0.0.1:" + server.address().port + "/v1/calls", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ recipient: recipient.username, mediaType: "audio" })
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: "call_blocked" });
+  assert.equal(statements.includes("ROLLBACK"), true);
+  assert.equal(statements.some(sql => sql.includes("INSERT INTO calls")), false);
+});
