@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { attachRealtime } from "./realtime.js";
 import { createApp } from "./app.js";
+import { startMaintenance } from "./maintenance.js";
 
 const { Pool } = pg;
 const port = Number(process.env.PORT ?? 8080);
@@ -41,7 +42,8 @@ const migrationFiles = [
   "../db/migrations/005_gift_crafting.sql",
   "../db/migrations/006_nft_visual_metadata.sql",
   "../db/migrations/007_nft_collections_expansion.sql",
-  "../db/migrations/008_chat_controls.sql"
+  "../db/migrations/008_chat_controls.sql",
+  "../db/migrations/009_call_maintenance_indexes.sql"
 ];
 
 async function acquireDatabaseClient() {
@@ -118,6 +120,7 @@ async function applyMigrations() {
 }
 
 let realtime;
+let stopMaintenance;
 let shuttingDown = false;
 let forceShutdownTimer;
 
@@ -131,6 +134,7 @@ try {
   server.maxRequestsPerSocket = 1000;
 
   realtime = attachRealtime(server, { pool, jwtSecret });
+  stopMaintenance = startMaintenance(pool);
   const app = createApp({ pool, env: process.env, onMessage: realtime.publishMessage });
   server.on("request", app);
 
@@ -155,6 +159,7 @@ try {
     }, 10000);
     forceShutdownTimer.unref?.();
 
+    stopMaintenance?.();
     const httpClosed = new Promise(resolve => server.close(resolve));
     const realtimeClosed = realtime?.close?.() ?? Promise.resolve();
     await Promise.allSettled([httpClosed, realtimeClosed]);
@@ -167,6 +172,7 @@ try {
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
 } catch (error) {
   console.error("Ghostgram startup failed; server was not opened", error);
+  try { stopMaintenance?.(); } catch {}
   try { realtime?.terminate(); } catch {}
   await pool.end().catch(() => {});
   process.exitCode = 1;
