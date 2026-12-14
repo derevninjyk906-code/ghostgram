@@ -58,6 +58,18 @@ An optional independent relay may forward the opaque envelope between devices. I
 7. Audit notifications, search, export, logs, analytics, crash reports, and account deletion.
 8. Keep E2EE opt-in in a test environment until independent security review and migration behavior are complete. Never silently downgrade an established encrypted conversation to plaintext.
 
+## Storage migration status
+
+Migration `011_e2ee_message_storage.sql` adds nullable `ciphertext`, `envelope_version`, and `client_message_id` columns, plus an idempotency index. It permits a row to contain either a legacy plaintext body or a versioned ciphertext payload, never both. Existing plaintext rows are preserved as legacy history.
+
+This is schema preparation only:
+- It does not encrypt existing rows.
+- It does not yet change the message API to accept ciphertext.
+- It does not stop the current Android client from sending plaintext.
+- It does not make Ghostgram E2EE or safe to advertise as E2EE.
+
+The plaintext API must not be disabled until a reviewed Android encryption implementation is integrated and end-to-end tests prove that send, receive, edit, reply, forward, attachment, notification, cache, and deletion paths do not leak plaintext. At cutover, legacy plaintext sends must fail closed; legacy history must be clearly identified and either explicitly migrated on-device or deleted under a user-visible policy. Never server-encrypt old plaintext and call it E2EE.
+
 ## Current known limitations
 
 - The current backend stores message text in `messages.body`; HTTPS alone is transport encryption, not E2EE.
