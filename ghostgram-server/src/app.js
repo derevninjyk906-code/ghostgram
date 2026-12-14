@@ -30,7 +30,7 @@ function publicUser(row) {
   };
 }
 
-export function createApp({ pool, env = process.env, onMessage = () => {}, onAccountDeleted = () => {} }) {
+export function createApp({ pool, env = process.env, onMessage = () => {}, onAccountDeleted = () => {}, onSessionRevoked = () => {} }) {
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
     throw new Error("JWT_SECRET must contain at least 32 characters");
   }
@@ -255,6 +255,8 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
         "UPDATE users SET token_version = token_version + 1 WHERE id = $1",
         [req.user.id]
       );
+      // Invalidate already-authenticated realtime sockets as well as future HTTP requests.
+      try { onSessionRevoked(req.user.id); } catch {}
       res.json({ loggedOut: true, sessionsRevoked: true });
     } catch (error) {
       next(error);
