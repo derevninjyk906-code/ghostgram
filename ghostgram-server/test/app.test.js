@@ -647,3 +647,17 @@ test("NFT collection catalog exposes model, backdrop, traits and remaining suppl
   assert.equal(body.collections[0].attributes[0].value, "Polished Chrome");
   assert.equal(body.collections[0].remainingSupply, 10);
 });
+
+test("reaction removal rejects oversized emoji payloads before database access", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/v1/chats/" + fixture.chat.id + "/messages/44444444-4444-4444-8444-444444444444/reactions", {
+    method: "DELETE",
+    headers: { authorization: "Bearer " + fixture.token, "content-type": "application/json" },
+    body: JSON.stringify({ emoji: "123456789" })
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_reaction" });
+  assert.equal(fixture.calls.some(call => call.sql.includes("DELETE FROM message_reactions")), false);
+});
+
