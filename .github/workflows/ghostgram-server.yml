@@ -81,6 +81,8 @@ jobs:
         run: |
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/008_chat_controls.sql
           psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/008_chat_controls.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/009_call_maintenance_indexes.sql
+          psql -h localhost -U ghostgram -d ghostgram -v ON_ERROR_STOP=1 -f db/migrations/009_call_maintenance_indexes.sql
       - name: Verify starter gift catalog and Stars tables
         env:
           PGPASSWORD: ghostgram_test
@@ -98,6 +100,7 @@ jobs:
           node --check src/index.js
           node --check src/app.js
           node --check src/realtime.js
+          node --check src/maintenance.js
       - name: Run tests
         run: npm test
       - name: Smoke-test full API startup and health endpoint
