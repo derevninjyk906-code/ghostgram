@@ -1198,6 +1198,14 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
           "SELECT id FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE",
           [[req.user.id, recipient.id]]
         );
+        const blocked = await client.query(
+          "SELECT 1 FROM user_blocks WHERE (blocker_user_id = $1 AND blocked_user_id = $2) OR (blocker_user_id = $2 AND blocked_user_id = $1) LIMIT 1",
+          [req.user.id, recipient.id]
+        );
+        if (blocked.rows[0]) {
+          await client.query("ROLLBACK");
+          return res.status(403).json({ error: "call_blocked" });
+        }
         const active = await client.query(
           "SELECT id FROM calls WHERE status IN ('ringing', 'accepted') AND (caller_user_id IN ($1, $2) OR callee_user_id IN ($1, $2)) LIMIT 1",
           [req.user.id, recipient.id]
