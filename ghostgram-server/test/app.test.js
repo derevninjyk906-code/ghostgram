@@ -661,3 +661,12 @@ test("reaction removal rejects oversized emoji payloads before database access",
   assert.equal(fixture.calls.some(call => call.sql.includes("DELETE FROM message_reactions")), false);
 });
 
+test("readiness endpoint confirms the API process is accepting requests", async t => {
+  const fixture = createMessagingTestServer();
+  t.after(() => fixture.server.close());
+  const response = await fetch((await fixture.url) + "/ready");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, service: "ghostgram-api" });
+  assert.equal(fixture.calls.some(call => call.sql === "SELECT 1"), false);
+});
+
