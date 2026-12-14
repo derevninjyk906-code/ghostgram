@@ -3,6 +3,7 @@ name: Ghostgram server tests
 on:
   push:
     branches:
+      - main
       - feature/ghostgram-calls-premium
     paths:
       - "ghostgram-server/**"
@@ -12,9 +13,17 @@ on:
       - "ghostgram-server/**"
       - ".github/workflows/ghostgram-server-tests.yml"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ghostgram-server-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   server-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: ghostgram-server
@@ -26,6 +35,6 @@ jobs:
         with:
           node-version: 20
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Run server tests
         run: npm test
