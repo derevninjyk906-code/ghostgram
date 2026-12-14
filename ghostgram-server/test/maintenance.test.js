@@ -43,3 +43,19 @@ test("maintenance does not overlap runs and stop prevents future work", async ()
   await new Promise(resolve => setTimeout(resolve, 15));
   assert.equal(count, stoppedAt, "stopped maintenance must not run again");
 });
+
+test("maintenance logs database error codes without leaking error messages", async () => {
+  const logged = [];
+  const pool = {
+    query: async () => {
+      throw Object.assign(new Error("sensitive SQL text and connection details"), { code: "XX000" });
+    }
+  };
+  const logger = { info() {}, error(...args) { logged.push(args); } };
+  const stop = startMaintenance(pool, { intervalMs: 60_000, logger });
+  await new Promise(resolve => setImmediate(resolve));
+  stop();
+  assert.equal(logged.length, 1);
+  assert.deepEqual(logged[0], ["Ghostgram maintenance failed", "XX000"]);
+  assert.equal(JSON.stringify(logged).includes("sensitive SQL text"), false);
+});
