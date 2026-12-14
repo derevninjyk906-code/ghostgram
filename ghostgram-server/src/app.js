@@ -30,7 +30,7 @@ function publicUser(row) {
   };
 }
 
-export function createApp({ pool, env = process.env, onMessage = () => {} }) {
+export function createApp({ pool, env = process.env, onMessage = () => {}, onAccountDeleted = () => {} }) {
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
     throw new Error("JWT_SECRET must contain at least 32 characters");
   }
@@ -187,7 +187,65 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
     next();
   };
 
+
   app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
+
+  // Account deletion is explicit, password-confirmed, transactional and removes
+  // account-linked data. Only non-identifying collectible assignment records remain.
+  app.delete("/v1/me", requireAuth, async (req, res, next) => {
+    const password = req.body?.password;
+    if (typeof password !== "string" || password.length === 0 || Buffer.byteLength(password, "utf8") > 72) {
+      return res.status(400).json({ error: "password_confirmation_required" });
+    }
+
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query("BEGIN");
+      const account = await client.query(
+        "SELECT password_hash FROM users WHERE id = $1 FOR UPDATE",
+        [req.user.id]
+      );
+      if (!account.rows[0] || !(await bcrypt.compare(password, account.rows[0].password_hash))) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "invalid_password" });
+      }
+
+      // Transfer history has restrictive user foreign keys; remove rows involving
+      // the deleted account before cascading the owned items and account itself.
+      await client.query(
+        "DELETE FROM gift_transfers WHERE from_user_id = $1 OR to_user_id = $1",
+        [req.user.id]
+      );
+      await client.query(
+        "DELETE FROM nft_transfers WHERE from_user_id = $1 OR to_user_id = $1",
+        [req.user.id]
+      );
+      // Preserve reserved collectible numbers, but sever ownership and erase username snapshots.
+      await client.query(
+        "UPDATE collectible_id_assignments SET owner_user_id = NULL, username_snapshot = 'deleted-user' WHERE owner_user_id = $1",
+        [req.user.id]
+      );
+      const deleted = await client.query(
+        "DELETE FROM users WHERE id = $1 RETURNING id",
+        [req.user.id]
+      );
+      if (!deleted.rows[0]) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "account_not_found" });
+      }
+      await client.query("COMMIT");
+      try { onAccountDeleted(req.user.id); } catch {}
+      res.json({ deleted: true, accountDataDeleted: true });
+    } catch (error) {
+      if (client) {
+        try { await client.query("ROLLBACK"); } catch {}
+      }
+      next(error);
+    } finally {
+      client?.release();
+    }
+  });
 
   // Stateless session versioning enables immediate global logout without storing
   // device fingerprints or a history of client network addresses.
@@ -476,15 +534,15 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
     }
     try {
       const result = await pool.query(
-        `UPDATE messages SET body = 'This message was deleted', deleted_at = NOW(), edited_at = NULL
+        `DELETE FROM messages
          WHERE id = $1 AND conversation_id = $2 AND sender_user_id = $3
            AND deleted_at IS NULL AND created_at >= NOW() - INTERVAL '48 hours'
-         RETURNING id, sender_user_id AS "senderUserId", body, created_at AS "createdAt", deleted_at AS "deletedAt"`,
+         RETURNING id, sender_user_id AS "senderUserId", created_at AS "createdAt"`,
         [messageId, chatId, req.user.id]
       );
       if (!result.rows[0]) return res.status(404).json({ error: "message_not_deletable" });
       try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
-      res.json({ deleted: true, message: result.rows[0] });
+      res.json({ deleted: true, messageId: result.rows[0].id });
     } catch (error) { next(error); }
   });
 
