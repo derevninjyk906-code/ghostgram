@@ -1,6 +1,7 @@
 import express from "express";
 import helmet from "helmet";
-import rateLimit from "express-rate-limit";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { createHmac } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { timingSafeEqual } from "node:crypto";
@@ -59,11 +60,17 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
     });
   }
 
-  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false });
-  const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
+  // Use the client IP only transiently to enforce abuse limits. Store an HMAC key in
+  // the in-memory limiter instead of retaining the raw address in its key map.
+  // IPv6 addresses are normalized to the library's default subnet before hashing.
+  const privacyPreservingIpKey = req => createHmac("sha256", env.JWT_SECRET)
+    .update(ipKeyGenerator(req.ip))
+    .digest("hex");
+  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
+  const adminLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
 
   // Apply a baseline quota to every API route; sensitive routes keep their stricter limits too.
-  const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false });
+  const apiLimiter = rateLimit({ windowMs: 60 * 1000, limit: 240, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
   app.use("/v1", apiLimiter);
 
   app.get("/health", async (_req, res) => {
@@ -175,7 +182,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
 
   app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
 
-  const messageLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
+  const messageLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
   const conversationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
   // Direct one-to-one chats. Membership is checked on every read and write.
@@ -1575,7 +1582,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
   app.use((error, _req, res, _next) => {
     // Keep internal database details out of API responses while preserving
     // safe client-error status codes emitted by body-parser.
-    console.error(error);
+    console.error("Ghostgram request failed", { name: error.name, code: error.code ?? null });
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
       ? error.status
       : 500;
