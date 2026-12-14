@@ -63,7 +63,12 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
   // Use the client IP only transiently to enforce abuse limits. Store an HMAC key in
   // the in-memory limiter instead of retaining the raw address in its key map.
   // IPv6 addresses are normalized to the library's default subnet before hashing.
-  const privacyPreservingIpKey = req => createHmac("sha256", env.JWT_SECRET)
+  // Derive a dedicated limiter key so rate-limit pseudonyms are cryptographically
+  // separated from JWT signing material. The derived key is process-local and never persisted.
+  const rateLimitHmacKey = createHmac("sha256", env.JWT_SECRET)
+    .update("ghostgram:rate-limit-key:v1")
+    .digest();
+  const privacyPreservingIpKey = req => createHmac("sha256", rateLimitHmacKey)
     .update(ipKeyGenerator(req.ip))
     .digest("hex");
   const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
