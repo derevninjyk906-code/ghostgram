@@ -123,7 +123,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       if (!result) return res.status(503).json({ error: "id_allocation_failed" });
 
       const user = publicUser(result.rows[0]);
-      const token = jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: "12h", issuer: "ghostgram" });
+      const token = jwt.sign({ sub: user.id, ver: 0 }, env.JWT_SECRET, { expiresIn: "12h", issuer: "ghostgram" });
       res.status(201).json({ user, token });
     } catch (error) {
       next(error);
@@ -137,7 +137,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       if (!login || typeof password !== "string") return res.status(400).json({ error: "invalid_credentials" });
 
       const result = await pool.query(
-        `SELECT u.id, u.username, u.password_hash, u.ghostgram_id, u.created_at
+        `SELECT u.id, u.username, u.password_hash, u.ghostgram_id, u.created_at, u.token_version
          FROM users u
          WHERE lower(u.username) = $1
             OR lower(u.ghostgram_id) = $1
@@ -153,7 +153,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
         return res.status(401).json({ error: "invalid_credentials" });
       }
       const user = publicUser(row);
-      const token = jwt.sign({ sub: user.id }, env.JWT_SECRET, { expiresIn: "12h", issuer: "ghostgram" });
+      const token = jwt.sign({ sub: user.id, ver: Number(row.token_version ?? 0) }, env.JWT_SECRET, { expiresIn: "12h", issuer: "ghostgram" });
       res.json({ user, token });
     } catch (error) {
       next(error);
@@ -167,10 +167,12 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
       if (!match) return res.status(401).json({ error: "unauthorized" });
       const payload = jwt.verify(match[1], env.JWT_SECRET, { issuer: "ghostgram" });
       const result = await pool.query(
-        "SELECT id, username, ghostgram_id, created_at FROM users WHERE id = $1",
+        "SELECT id, username, ghostgram_id, created_at, token_version FROM users WHERE id = $1",
         [payload.sub]
       );
-      if (!result.rows[0]) return res.status(401).json({ error: "unauthorized" });
+      if (!result.rows[0] || Number(payload.ver ?? 0) !== Number(result.rows[0].token_version ?? 0)) {
+        return res.status(401).json({ error: "unauthorized" });
+      }
       req.user = publicUser(result.rows[0]);
       next();
     } catch {
@@ -186,6 +188,20 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
   };
 
   app.get("/v1/me", requireAuth, (req, res) => res.json({ user: req.user }));
+
+  // Stateless session versioning enables immediate global logout without storing
+  // device fingerprints or a history of client network addresses.
+  app.post("/v1/auth/logout", requireAuth, async (req, res, next) => {
+    try {
+      await pool.query(
+        "UPDATE users SET token_version = token_version + 1 WHERE id = $1",
+        [req.user.id]
+      );
+      res.json({ loggedOut: true, sessionsRevoked: true });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   const messageLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: privacyPreservingIpKey });
   const conversationIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
