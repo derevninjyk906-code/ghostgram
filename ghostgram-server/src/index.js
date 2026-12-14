@@ -136,7 +136,7 @@ try {
 
   realtime = attachRealtime(server, { pool, jwtSecret });
   stopMaintenance = startMaintenance(pool);
-  const app = createApp({ pool, env: process.env, onMessage: realtime.publishMessage });
+  const app = createApp({ pool, env: process.env, onMessage: realtime.publishMessage, onAccountDeleted: realtime.revokeUser });
   server.on("request", app);
 
   await new Promise((resolve, reject) => {
