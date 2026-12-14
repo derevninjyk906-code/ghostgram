@@ -689,3 +689,47 @@ test("readiness endpoint confirms the API process is accepting requests", async 
   assert.equal(fixture.calls.some(call => call.sql === "SELECT 1"), false);
 });
 
+
+
+test("logout immediately revokes the current token and all other sessions", async t => {
+  const user = {
+    id: "00000000-0000-4000-8000-000000000001",
+    username: "session_demo",
+    ghostgram_id: "+888 123456",
+    created_at: "2026-12-14T00:00:00.000Z",
+    token_version: 0
+  };
+  const pool = {
+    query: async sql => {
+      if (sql.includes("SELECT id, username, ghostgram_id, created_at, token_version FROM users")) {
+        return { rows: [{ ...user }] };
+      }
+      if (sql.includes("UPDATE users SET token_version = token_version + 1")) {
+        user.token_version += 1;
+        return { rows: [{ token_version: user.token_version }] };
+      }
+      throw new Error("Unexpected query in session revocation test");
+    }
+  };
+  const env = {
+    JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+    ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+  };
+  const app = createApp({ pool, env });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise(resolve => server.once("listening", resolve));
+  const url = "http://127.0.0.1:" + server.address().port;
+  const token = jwt.sign({ sub: user.id, ver: 0 }, env.JWT_SECRET, { expiresIn: "5m", issuer: "ghostgram" });
+  const headers = { authorization: "Bearer " + token };
+
+  const before = await fetch(url + "/v1/me", { headers });
+  assert.equal(before.status, 200);
+
+  const logout = await fetch(url + "/v1/auth/logout", { method: "POST", headers });
+  assert.equal(logout.status, 200);
+  assert.deepEqual(await logout.json(), { loggedOut: true, sessionsRevoked: true });
+
+  const after = await fetch(url + "/v1/me", { headers });
+  assert.equal(after.status, 401);
+});
