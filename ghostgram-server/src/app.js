@@ -236,7 +236,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
       }
       await client.query("COMMIT");
       try { onAccountDeleted(req.user.id); } catch {}
-      res.json({ deleted: true, accountDataDeleted: true });
+      res.json({ deleted: true, accountDataDeleted: true, backupCopiesMayExpireSeparately: true });
     } catch (error) {
       if (client) {
         try { await client.query("ROLLBACK"); } catch {}
@@ -542,7 +542,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
       );
       if (!result.rows[0]) return res.status(404).json({ error: "message_not_deletable" });
       try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
-      res.json({ deleted: true, messageId: result.rows[0].id });
+      res.json({ deleted: true, message: { ...result.rows[0], body: "This message was deleted", deletedAt: new Date().toISOString() } });
     } catch (error) { next(error); }
   });
 
