@@ -28,8 +28,12 @@ public final class GhostgramApiConfig {
                 .getSharedPreferences(ACCOUNT_PREFS, 0);
         String token = account.getString(KEY_TOKEN, "");
         String bound = account.getString(KEY_ACCOUNT_SERVER_URL, "").trim();
-        String value = !token.isEmpty() && !bound.isEmpty() ? bound : getConfiguredBaseUrl();
-        return normalize(value);
+        if (!token.isEmpty()) {
+            // Legacy sessions without an origin binding fail closed; the user
+            // must sign out and sign in again before the token is sent anywhere.
+            return bound.isEmpty() ? "" : normalize(bound);
+        }
+        return getConfiguredBaseUrl();
     }
 
     /** Returns the currently configured server, for a new sign-in only. */
