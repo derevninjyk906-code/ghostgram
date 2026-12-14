@@ -35,6 +35,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
     private static final String KEY_TOKEN = "access_token";
     private static final String KEY_USERNAME = "username";
     private static final String KEY_ID = "ghostgram_id";
+    private static final String KEY_SERVER_URL = "server_base_url";
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "GhostgramAccount");
         thread.setDaemon(true);
@@ -100,9 +101,17 @@ public class GhostgramAccountActivity extends UniversalFragment {
         } else if (item.id == 13) {
             presentFragment(new GhostgramCollectiblesActivity());
         } else if (item.id == 5) {
-            preferences().edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID).apply();
+            SharedPreferences prefs = preferences();
+            String token = prefs.getString(KEY_TOKEN, "");
+            String serverUrl = prefs.getString(KEY_SERVER_URL, "");
+            prefs.edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID)
+                    .remove("user_uuid").remove(KEY_SERVER_URL).apply();
+            // Clear local state immediately; revoke the server token asynchronously.
+            if (!token.isEmpty() && !serverUrl.isEmpty()) {
+                NETWORK.execute(() -> revokeServerSession(serverUrl, token));
+            }
             if (listView != null) listView.adapter.update(true);
-            showMessage("Signed out", "The Ghostgram session was removed from this device.");
+            showMessage("Signed out", "The Ghostgram session was removed from this device. Server revocation was requested when the server was reachable.");
         }
     }
 
@@ -174,12 +183,13 @@ public class GhostgramAccountActivity extends UniversalFragment {
         progress.setCancelable(false);
         showDialog(progress);
 
+        String authenticationBaseUrl = GhostgramApiConfig.getConfiguredBaseUrl();
         NETWORK.execute(() -> {
             String message;
             boolean success = false;
             HttpURLConnection connection = null;
             try {
-                String endpoint = baseUrl() + (register ? "/v1/auth/register" : "/v1/auth/login");
+                String endpoint = authenticationBaseUrl + (register ? "/v1/auth/register" : "/v1/auth/login");
                 connection = (HttpURLConnection) new URL(endpoint).openConnection();
                 connection.setRequestMethod("POST");
                 connection.setConnectTimeout(10000);
@@ -208,6 +218,7 @@ public class GhostgramAccountActivity extends UniversalFragment {
                             .putString(KEY_USERNAME, user.optString("username", login))
                             .putString("user_uuid", user.optString("id", ""))
                             .putString(KEY_ID, user.optString("ghostgramId", ""))
+                            .putString(KEY_SERVER_URL, authenticationBaseUrl)
                             .apply();
                     success = true;
                     message = "Signed in as @" + user.optString("username", login)
@@ -308,11 +319,30 @@ public class GhostgramAccountActivity extends UniversalFragment {
             AndroidUtilities.runOnUIThread(() -> {
                 try { progress.dismiss(); } catch (Exception ignore) {}
                 if (clearSession) {
-                    preferences().edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID).apply();
+                    preferences().edit().remove(KEY_TOKEN).remove(KEY_USERNAME).remove(KEY_ID)
+                            .remove("user_uuid").remove(KEY_SERVER_URL).apply();
                 }
                 if (getParentActivity() != null) showMessage("Ghostgram account", result);
             });
         });
+    }
+
+    private void revokeServerSession(String serverUrl, String token) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(serverUrl + "/v1/auth/logout").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(10000);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.getResponseCode();
+        } catch (Exception ignored) {
+            // Local logout must still complete if the server is offline.
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     private JSONObject readJson(HttpURLConnection connection, int status) throws Exception {
