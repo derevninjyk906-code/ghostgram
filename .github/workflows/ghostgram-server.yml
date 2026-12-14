@@ -131,3 +131,42 @@ jobs:
           exit 1
       - name: Build API container image
         run: docker build -t ghostgram-api:test .
+
+  live-smoke:
+    name: Smoke-test deployed Render API
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Wait for Render deployment and verify health
+        env:
+          API_BASE_URL: https://ghostgram-api-test.onrender.com
+        run: |
+          set -euo pipefail
+          echo "Waiting for the deployed Ghostgram API (Render free instances may need time to wake up)..."
+          for attempt in $(seq 1 60); do
+            code="$(curl --silent --show-error --output /tmp/health.json --write-out '%{http_code}' --max-time 15 "$API_BASE_URL/health" || true)"
+            if [ "$code" = "200" ]; then
+              cat /tmp/health.json
+              node -e 'const fs=require("fs"); const data=JSON.parse(fs.readFileSync("/tmp/health.json","utf8")); if(data.ok!==true || data.service!=="ghostgram-api") process.exit(1)'
+              echo "Health endpoint returned HTTP 200 and a healthy database response."
+              break
+            fi
+            echo "Attempt $attempt/60: HTTP ${code:-no response}; retrying in 10 seconds."
+            if [ "$attempt" -eq 60 ]; then
+              echo "Render API did not become healthy."
+              [ -f /tmp/health.json ] && cat /tmp/health.json || true
+              exit 1
+            fi
+            sleep 10
+          done
+      - name: Verify unknown routes return structured JSON 404
+        env:
+          API_BASE_URL: https://ghostgram-api-test.onrender.com
+        run: |
+          set -euo pipefail
+          code="$(curl --silent --show-error --output /tmp/not-found.json --write-out '%{http_code}' --max-time 20 "$API_BASE_URL/__ghostgram_smoke_test_missing_route__")"
+          cat /tmp/not-found.json
+          test "$code" = "404"
+          node -e 'const fs=require("fs"); const data=JSON.parse(fs.readFileSync("/tmp/not-found.json","utf8")); if(data.error!=="not_found") process.exit(1)'
+          echo "Unknown route returned the expected JSON 404."
