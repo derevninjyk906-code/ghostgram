@@ -71,6 +71,12 @@ export function createApp({ pool, env = process.env, onMessage = () => {} }) {
     }
   });
 
+  // Lightweight process readiness check for platform probes; /health also verifies PostgreSQL.
+  app.get("/ready", (_req, res) => {
+    res.status(200).json({ ok: true, service: "ghostgram-api" });
+  });
+
+
   app.post("/v1/auth/register", authLimiter, async (req, res, next) => {
     try {
       const username = String(req.body?.username ?? "").trim().toLowerCase();
