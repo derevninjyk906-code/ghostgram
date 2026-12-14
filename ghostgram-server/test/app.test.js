@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../src/app.js";
+import bcrypt from "bcryptjs";
 
 test("Ghostgram API app initializes with configured secrets", () => {
   const app = createApp({
@@ -732,4 +733,70 @@ test("logout immediately revokes the current token and all other sessions", asyn
 
   const after = await fetch(url + "/v1/me", { headers });
   assert.equal(after.status, 401);
+});
+
+
+test("logout revokes the current JWT immediately", async t => {
+  const password = "correct-horse-battery";
+  const passwordHash = await bcrypt.hash(password, 4);
+  let tokenVersion = 0;
+  const user = {
+    id: "00000000-0000-4000-8000-000000000001",
+    username: "sessiondemo",
+    password_hash: passwordHash,
+    ghostgram_id: "+1 1234 5678",
+    created_at: "2026-12-14T00:00:00.000Z"
+  };
+  const pool = {
+    query: async (sql, params = []) => {
+      if (sql.includes("FROM users u") && sql.includes("password_hash")) {
+        return { rows: [{ ...user, token_version: tokenVersion }] };
+      }
+      if (sql.includes("SELECT id, username, ghostgram_id, created_at, token_version FROM users")) {
+        return { rows: [{ ...user, token_version: tokenVersion }] };
+      }
+      if (sql.includes("UPDATE users SET token_version = token_version + 1")) {
+        tokenVersion += 1;
+        return { rowCount: 1, rows: [] };
+      }
+      throw new Error("Unexpected query: " + sql);
+    }
+  };
+  const app = createApp({
+    pool,
+    env: {
+      JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+      ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+    }
+  });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise(resolve => server.once("listening", resolve));
+  const url = "http://127.0.0.1:" + server.address().port;
+
+  const login = await fetch(url + "/v1/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ login: "sessiondemo", password })
+  });
+  assert.equal(login.status, 200);
+  const { token } = await login.json();
+  assert.equal(typeof token, "string");
+
+  const beforeLogout = await fetch(url + "/v1/me", {
+    headers: { authorization: "Bearer " + token }
+  });
+  assert.equal(beforeLogout.status, 200);
+
+  const logout = await fetch(url + "/v1/auth/logout", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token }
+  });
+  assert.equal(logout.status, 200);
+  assert.deepEqual(await logout.json(), { loggedOut: true, sessionsRevoked: true });
+
+  const afterLogout = await fetch(url + "/v1/me", {
+    headers: { authorization: "Bearer " + token }
+  });
+  assert.equal(afterLogout.status, 401);
 });
