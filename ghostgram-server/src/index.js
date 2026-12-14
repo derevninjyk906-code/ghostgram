@@ -31,7 +31,7 @@ const pool = new Pool({
 // An idle Postgres connection can fail after a database restart. Always handle
 // pool-level errors so node-postgres does not emit an unhandled EventEmitter error.
 pool.on("error", error => {
-  console.error("Ghostgram idle database connection failed", error);
+  console.error("Ghostgram idle database connection failed", error.code ?? error.name ?? "unknown_error");
 });
 
 const migrationFiles = [
@@ -104,7 +104,7 @@ async function applyMigrations() {
     console.log("Ghostgram database schema is ready");
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch (rollbackError) {
-      console.error("Database migration rollback failed", rollbackError);
+      console.error("Database migration rollback failed", rollbackError.code ?? rollbackError.name ?? "unknown_error");
     }
     throw error;
   } finally {
@@ -112,7 +112,7 @@ async function applyMigrations() {
       try {
         await client.query("SELECT pg_advisory_unlock($1)", [7241902601]);
       } catch (unlockError) {
-        console.error("Could not release database migration lock", unlockError);
+        console.error("Could not release database migration lock", unlockError.code ?? unlockError.name ?? "unknown_error");
       }
     }
     client.release();
@@ -171,7 +171,7 @@ try {
   process.once("SIGINT", () => void shutdown("SIGINT"));
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
 } catch (error) {
-  console.error("Ghostgram startup failed; server was not opened", error);
+  console.error("Ghostgram startup failed; server was not opened", error.code ?? error.name ?? "unknown_error");
   try { stopMaintenance?.(); } catch {}
   try { realtime?.terminate(); } catch {}
   await pool.end().catch(() => {});
