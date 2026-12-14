@@ -72,9 +72,12 @@ export function attachRealtime(server, { pool, jwtSecret }) {
       const match = authorization.match(/^Bearer (.+)$/i);
       if (!match) return rejectUpgrade(socket);
       const payload = jwt.verify(match[1], jwtSecret, { issuer: "ghostgram" });
-      const result = await pool.query("SELECT id FROM users WHERE id = $1", [payload.sub]);
+      const result = await pool.query("SELECT id, token_version FROM users WHERE id = $1", [payload.sub]);
       const userId = result.rows[0]?.id;
-      if (!userId || socket.destroyed || stopped) return rejectUpgrade(socket);
+      const tokenVersion = Number(result.rows[0]?.token_version ?? 0);
+      if (!userId || Number(payload.ver ?? 0) !== tokenVersion || socket.destroyed || stopped) {
+        return rejectUpgrade(socket);
+      }
       if ((clientsByUser.get(userId)?.size ?? 0) >= MAX_CONNECTIONS_PER_USER) {
         return rejectUpgrade(socket, 429, "Too Many Connections");
       }
