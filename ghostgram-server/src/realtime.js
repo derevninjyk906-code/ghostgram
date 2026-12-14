@@ -207,6 +207,15 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     }).catch(error => console.error("Ghostgram realtime lookup failed", error.code ?? error.name ?? "unknown_error"));
   }
 
+  function revokeUser(userId) {
+    const sockets = clientsByUser.get(userId);
+    if (!sockets) return;
+    clientsByUser.delete(userId);
+    for (const ws of sockets) {
+      try { ws.close(1008, "Account deleted"); } catch { ws.terminate(); }
+    }
+  }
+
   function terminate() {
     if (stopped) return;
     stopped = true;
@@ -241,5 +250,5 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     });
   }
 
-  return { publishMessage, close, terminate };
+  return { publishMessage, close, terminate, revokeUser };
 }
