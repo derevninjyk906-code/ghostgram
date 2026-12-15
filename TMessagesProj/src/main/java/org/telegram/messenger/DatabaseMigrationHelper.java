@@ -1771,7 +1771,7 @@ public class DatabaseMigrationHelper {
         try {
             time = System.currentTimeMillis();
 
-            newDatabase = new SQLiteDatabase(cacheFile.getPath());
+            newDatabase = new SQLiteDatabase(cacheFile.getPath(), currentAccount);
             newDatabase.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
             newDatabase.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
             newDatabase.executeFast("PRAGMA journal_mode = WAL").stepThis().dispose();
