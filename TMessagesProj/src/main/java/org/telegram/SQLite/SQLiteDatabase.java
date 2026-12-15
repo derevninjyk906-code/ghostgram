@@ -80,6 +80,7 @@ public class SQLiteDatabase {
                 ApplicationLoader.applicationContext, account, KEY_PURPOSE, KEY_FILE);
         if (key != null) {
             if (key.length != 32) {
+                Arrays.fill(key, (byte) 0);
                 throw new IOException("Stored database key has an invalid length");
             }
             return key;
