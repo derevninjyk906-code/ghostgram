@@ -1,92 +1,62 @@
 /*
- * This is the source code of Telegram for Android v. 5.x.x.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
- *
- * Copyright Nikolai Kudashov, 2013-2018.
+ * Ghostgram prepared statement compatibility wrapper backed by SQLCipher.
  */
-
 package org.telegram.SQLite;
 
-import android.os.SystemClock;
-
-import org.telegram.messenger.BuildVars;
-import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLObject;
+
+import net.zetetic.database.sqlcipher.SQLiteStatement;
 
 import java.nio.ByteBuffer;
 
 public class SQLitePreparedStatement {
 
-    private boolean isFinalized = false;
-    private long sqliteStatementHandle;
-
-    private long startTime;
-    private String query;
-
-    public long getStatementHandle() {
-        return sqliteStatementHandle;
-    }
+    private final SQLiteDatabase database;
+    private final String query;
+    private final SQLiteStatement statement;
+    private boolean isFinalized;
 
     public SQLitePreparedStatement(SQLiteDatabase db, String sql) throws SQLiteException {
-        sqliteStatementHandle = prepare(db.getSQLiteHandle(), sql);
-        if (BuildVars.LOGS_ENABLED) {
-            query = sql;
-            startTime = SystemClock.elapsedRealtime();
-            /*if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                if (hashMap == null) {
-                    hashMap = new HashMap<>();
-                }
-                hashMap.put(this, sql);
-            }*/
+        database = db;
+        query = sql;
+        try {
+            statement = db.compileStatement(sql);
+        } catch (RuntimeException e) {
+            throw new SQLiteException("Unable to prepare SQL statement: " + e.getMessage());
         }
     }
 
-
     public SQLiteCursor query(Object[] args) throws SQLiteException {
-        if (args == null) {
-            throw new IllegalArgumentException();
-        }
-
         checkFinalized();
-
-        reset(sqliteStatementHandle);
-
-        int i = 1;
-        for (int a = 0; a < args.length; a++) {
-            Object obj = args[a];
-            if (obj == null) {
-                bindNull(sqliteStatementHandle, i);
-            } else if (obj instanceof Integer) {
-                bindInt(sqliteStatementHandle, i, (Integer) obj);
-            } else if (obj instanceof Double) {
-                bindDouble(sqliteStatementHandle, i, (Double) obj);
-            } else if (obj instanceof String) {
-                bindString(sqliteStatementHandle, i, (String) obj);
-            } else if (obj instanceof Long) {
-                bindLong(sqliteStatementHandle, i, (Long) obj);
-            } else {
-                throw new IllegalArgumentException();
-            }
-            i++;
+        if (args == null) {
+            throw new IllegalArgumentException("Query arguments must not be null");
         }
-
-        return new SQLiteCursor(this);
+        try {
+            return new SQLiteCursor(this, database.rawQuery(query, args));
+        } catch (RuntimeException e) {
+            throw new SQLiteException("Unable to execute SQL query: " + e.getMessage());
+        }
     }
 
     public int step() throws SQLiteException {
-        return step(sqliteStatementHandle);
+        checkFinalized();
+        try {
+            statement.execute();
+            return 1;
+        } catch (RuntimeException e) {
+            throw new SQLiteException("Unable to execute SQL statement: " + e.getMessage());
+        }
     }
 
     public SQLitePreparedStatement stepThis() throws SQLiteException {
-        step(sqliteStatementHandle);
+        step();
         return this;
     }
 
     public void requery() throws SQLiteException {
         checkFinalized();
-        reset(sqliteStatementHandle);
+        statement.clearBindings();
     }
 
     public void dispose() {
@@ -103,68 +73,81 @@ public class SQLitePreparedStatement {
         if (isFinalized) {
             return;
         }
-        if (BuildVars.LOGS_ENABLED) {
-            long diff = SystemClock.elapsedRealtime() - startTime;
-            if (diff > 500) {
-                FileLog.d("sqlite query " + query + " took " + diff + "ms");
-            }
-        }
+        isFinalized = true;
         try {
-            isFinalized = true;
-            finalize(sqliteStatementHandle);
-        } catch (SQLiteException e) {
-            if (BuildVars.LOGS_ENABLED) {
-                FileLog.e(e.getMessage(), e);
-            }
+            statement.close();
+        } catch (RuntimeException ignored) {
         }
+    }
+
+    public long getStatementHandle() {
+        return 0;
     }
 
     public void bindInteger(int index, int value) throws SQLiteException {
-        bindInt(sqliteStatementHandle, index, value);
+        checkFinalized();
+        statement.bindLong(index, value);
     }
 
     public void bindDouble(int index, double value) throws SQLiteException {
-        bindDouble(sqliteStatementHandle, index, value);
+        checkFinalized();
+        statement.bindDouble(index, value);
     }
 
     public void bindByteBuffer(int index, ByteBuffer value) throws SQLiteException {
-        bindByteBuffer(sqliteStatementHandle, index, value, value.limit());
+        if (value == null) {
+            bindNull(index);
+            return;
+        }
+        ByteBuffer copy = value.duplicate();
+        int length = copy.limit();
+        copy.position(0);
+        byte[] bytes = new byte[length];
+        copy.get(bytes);
+        statement.bindBlob(index, bytes);
     }
 
     public void bindByteBuffer(int index, NativeByteBuffer value) throws SQLiteException {
-        bindByteBuffer(sqliteStatementHandle, index, value.buffer, value.limit());
+        if (value == null) {
+            bindNull(index);
+            return;
+        }
+        bindByteBuffer(index, value.buffer);
     }
 
     public void bindTlObject(int index, TLObject object) throws Exception {
+        if (object == null) {
+            bindNull(index);
+            return;
+        }
         NativeByteBuffer data = new NativeByteBuffer(object.getObjectSize());
         try {
             object.serializeToStream(data);
-            bindByteBuffer(index, data);
+            data.buffer.position(0);
+            byte[] bytes = new byte[data.buffer.limit()];
+            data.buffer.get(bytes);
+            statement.bindBlob(index, bytes);
         } finally {
             data.reuse();
         }
     }
 
     public void bindString(int index, String value) throws SQLiteException {
-        bindString(sqliteStatementHandle, index, value);
+        checkFinalized();
+        if (value == null) {
+            statement.bindNull(index);
+        } else {
+            statement.bindString(index, value);
+        }
     }
 
     public void bindLong(int index, long value) throws SQLiteException {
-        bindLong(sqliteStatementHandle, index, value);
+        checkFinalized();
+        statement.bindLong(index, value);
     }
 
     public void bindNull(int index) throws SQLiteException {
-        bindNull(sqliteStatementHandle, index);
+        checkFinalized();
+        statement.bindNull(index);
     }
-
-    native void bindByteBuffer(long statementHandle, int index, ByteBuffer value, int length) throws SQLiteException;
-    native void bindString(long statementHandle, int index, String value) throws SQLiteException;
-    native void bindInt(long statementHandle, int index, int value) throws SQLiteException;
-    native void bindLong(long statementHandle, int index, long value) throws SQLiteException;
-    native void bindDouble(long statementHandle, int index, double value) throws SQLiteException;
-    native void bindNull(long statementHandle, int index) throws SQLiteException;
-    native void reset(long statementHandle) throws SQLiteException;
-    native long prepare(long sqliteHandle, String sql) throws SQLiteException;
-    native void finalize(long statementHandle) throws SQLiteException;
-    native int step(long statementHandle) throws SQLiteException;
 }
