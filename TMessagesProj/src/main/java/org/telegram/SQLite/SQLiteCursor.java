@@ -1,147 +1,140 @@
 /*
- * This is the source code of Telegram for Android v. 5.x.x.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
- *
- * Copyright Nikolai Kudashov, 2013-2018.
+ * Ghostgram cursor compatibility wrapper backed by SQLCipher cursors.
  */
-
 package org.telegram.SQLite;
 
-import org.telegram.messenger.BuildVars;
-import org.telegram.messenger.FileLog;
+import android.database.Cursor;
+
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.Vector;
 
 public class SQLiteCursor {
 
-	public static final int FIELD_TYPE_INT = 1;
-	public static final int FIELD_TYPE_FLOAT = 2;
-	public static final int FIELD_TYPE_STRING = 3;
-	public static final int FIELD_TYPE_BYTEARRAY = 4;
-	public static final int FIELD_TYPE_NULL = 5;
+    public static final int FIELD_TYPE_INT = 1;
+    public static final int FIELD_TYPE_FLOAT = 2;
+    public static final int FIELD_TYPE_STRING = 3;
+    public static final int FIELD_TYPE_BYTEARRAY = 4;
+    public static final int FIELD_TYPE_NULL = 5;
 
-	private SQLitePreparedStatement preparedStatement;
-	private boolean inRow = false;
+    private final SQLitePreparedStatement preparedStatement;
+    private final Cursor cursor;
+    private boolean inRow;
 
-	public SQLiteCursor(SQLitePreparedStatement stmt) {
-		preparedStatement = stmt;
-	}
+    public SQLiteCursor(SQLitePreparedStatement stmt, Cursor result) {
+        preparedStatement = stmt;
+        cursor = result;
+    }
 
-	public boolean isNull(int columnIndex) throws SQLiteException {
-		checkRow();
-		return columnIsNull(preparedStatement.getStatementHandle(), columnIndex) == 1;
-	}
+    public boolean isNull(int columnIndex) throws SQLiteException {
+        checkRow();
+        return cursor.isNull(columnIndex);
+    }
 
-	public SQLitePreparedStatement getPreparedStatement() {
-		return preparedStatement;
-	}
+    public SQLitePreparedStatement getPreparedStatement() {
+        return preparedStatement;
+    }
 
-	public int intValue(int columnIndex) throws SQLiteException {
-		checkRow();
-		return columnIntValue(preparedStatement.getStatementHandle(), columnIndex);
-	}
+    public int intValue(int columnIndex) throws SQLiteException {
+        checkRow();
+        return cursor.getInt(columnIndex);
+    }
 
-	public double doubleValue(int columnIndex) throws SQLiteException {
-		checkRow();
-		return columnDoubleValue(preparedStatement.getStatementHandle(), columnIndex);
-	}
+    public double doubleValue(int columnIndex) throws SQLiteException {
+        checkRow();
+        return cursor.getDouble(columnIndex);
+    }
 
-	public long longValue(int columnIndex) throws SQLiteException {
-		checkRow();
-		return columnLongValue(preparedStatement.getStatementHandle(), columnIndex);
-	}
+    public long longValue(int columnIndex) throws SQLiteException {
+        checkRow();
+        return cursor.getLong(columnIndex);
+    }
 
-	public String stringValue(int columnIndex) throws SQLiteException {
-		checkRow();
-		return columnStringValue(preparedStatement.getStatementHandle(), columnIndex);
-	}
+    public String stringValue(int columnIndex) throws SQLiteException {
+        checkRow();
+        return cursor.getString(columnIndex);
+    }
 
-	public byte[] byteArrayValue(int columnIndex) throws SQLiteException {
-		checkRow();
-		return columnByteArrayValue(preparedStatement.getStatementHandle(), columnIndex);
-	}
+    public byte[] byteArrayValue(int columnIndex) throws SQLiteException {
+        checkRow();
+        return cursor.getBlob(columnIndex);
+    }
 
-	public NativeByteBuffer byteBufferValue(int columnIndex) throws SQLiteException {
-		checkRow();
-		long ptr = columnByteBufferValue(preparedStatement.getStatementHandle(), columnIndex);
-		if (ptr != 0) {
-			return NativeByteBuffer.wrap(ptr);
-		}
-		return null;
-	}
+    public NativeByteBuffer byteBufferValue(int columnIndex) throws SQLiteException {
+        checkRow();
+        byte[] bytes = cursor.getBlob(columnIndex);
+        if (bytes == null || bytes.length == 0) {
+            return null;
+        }
+        try {
+            NativeByteBuffer result = new NativeByteBuffer(bytes.length);
+            result.buffer.put(bytes);
+            result.buffer.position(0);
+            return result;
+        } catch (Exception e) {
+            throw new SQLiteException("Unable to allocate database byte buffer: " + e.getMessage());
+        }
+    }
 
-	public <T extends TLObject> T tlObjectValue(int columnIndex, Vector.TLDeserializer<T> deserializer, boolean exception) throws SQLiteException {
-		NativeByteBuffer data = byteBufferValue(columnIndex);
-		if (data == null) {
-			return null;
-		}
+    public <T extends TLObject> T tlObjectValue(int columnIndex,
+            Vector.TLDeserializer<T> deserializer, boolean exception) throws SQLiteException {
+        NativeByteBuffer data = byteBufferValue(columnIndex);
+        if (data == null) {
+            return null;
+        }
+        try {
+            int constructor = data.readInt32(exception);
+            return deserializer.deserialize(data, constructor, exception);
+        } finally {
+            data.reuse();
+        }
+    }
 
-		try {
-			int constructor = data.readInt32(exception);
-			return deserializer.deserialize(data, constructor, exception);
-		} finally {
-			data.reuse();
-		}
-	}
+    public int getTypeOf(int columnIndex) throws SQLiteException {
+        checkRow();
+        switch (cursor.getType(columnIndex)) {
+            case Cursor.FIELD_TYPE_INTEGER:
+                return FIELD_TYPE_INT;
+            case Cursor.FIELD_TYPE_FLOAT:
+                return FIELD_TYPE_FLOAT;
+            case Cursor.FIELD_TYPE_STRING:
+                return FIELD_TYPE_STRING;
+            case Cursor.FIELD_TYPE_BLOB:
+                return FIELD_TYPE_BYTEARRAY;
+            case Cursor.FIELD_TYPE_NULL:
+            default:
+                return FIELD_TYPE_NULL;
+        }
+    }
 
-	public int getTypeOf(int columnIndex) throws SQLiteException {
-		checkRow();
-		return columnType(preparedStatement.getStatementHandle(), columnIndex);
-	}
+    public boolean next() throws SQLiteException {
+        try {
+            inRow = cursor.moveToNext();
+            return inRow;
+        } catch (RuntimeException e) {
+            throw new SQLiteException("Unable to advance database cursor: " + e.getMessage());
+        }
+    }
 
-	public boolean next() throws SQLiteException {
-		int res = preparedStatement.step(preparedStatement.getStatementHandle());
-		if (res == -1) {
-			int repeatCount = 6;
-			while (repeatCount-- != 0) {
-				try {
-					if (BuildVars.LOGS_ENABLED) {
-						FileLog.d("sqlite busy, waiting...");
-					}
-					Thread.sleep(500);
-					res = preparedStatement.step();
-					if (res == 0) {
-						break;
-					}
-				} catch (Exception e) {
-					FileLog.e(e);
-				}
-			}
-			if (res == -1) {
-				throw new SQLiteException("sqlite busy");
-			}
-		}
-		inRow = (res == 0);
-		return inRow;
-	}
+    public long getStatementHandle() {
+        return 0;
+    }
 
-	public long getStatementHandle() {
-		return preparedStatement.getStatementHandle();
-	}
+    public int getColumnCount() {
+        return cursor.getColumnCount();
+    }
 
-	public int getColumnCount() {
-		return columnCount(preparedStatement.getStatementHandle());
-	}
+    public void dispose() {
+        try {
+            cursor.close();
+        } finally {
+            preparedStatement.dispose();
+        }
+    }
 
-	public void dispose() {
-		preparedStatement.dispose();
-	}
-
-	void checkRow() throws SQLiteException {
-		if (!inRow) {
-			throw new SQLiteException("You must call next before");
-		}
-	}
-
-	native int columnType(long statementHandle, int columnIndex);
-	native int columnCount(long statementHandle);
-	native int columnIsNull(long statementHandle, int columnIndex);
-	native int columnIntValue(long statementHandle, int columnIndex);
-	native long columnLongValue(long statementHandle, int columnIndex);
-	native double columnDoubleValue(long statementHandle, int columnIndex);
-	native String columnStringValue(long statementHandle, int columnIndex);
-	native byte[] columnByteArrayValue(long statementHandle, int columnIndex);
-	native long columnByteBufferValue(long statementHandle, int columnIndex);
+    void checkRow() throws SQLiteException {
+        if (!inRow) {
+            throw new SQLiteException("You must call next before reading a row");
+        }
+    }
 }
