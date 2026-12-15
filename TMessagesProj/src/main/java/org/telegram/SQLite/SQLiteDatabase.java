@@ -115,12 +115,14 @@ public class SQLiteDatabase {
                 if (!verifyEncryptedDatabase(databaseFile, key)) {
                     throw new IOException("Interrupted database migration requires manual recovery");
                 }
-                deleteDatabaseFiles(backup);
+                deleteLegacySidecars(databaseFile);
+                deleteDatabaseFilesStrict(backup);
             } else if (temp.exists() && verifyEncryptedDatabase(temp, key)) {
                 if (!temp.renameTo(databaseFile)) {
                     throw new IOException("Unable to finish encrypted database migration");
                 }
-                deleteDatabaseFiles(backup);
+                deleteLegacySidecars(databaseFile);
+                deleteDatabaseFilesStrict(backup);
             } else {
                 if (!backup.renameTo(databaseFile)) {
                     throw new IOException("Unable to restore database after interrupted migration");
@@ -183,9 +185,8 @@ public class SQLiteDatabase {
                 throw new IOException("Unable to activate encrypted database");
             }
 
-            deleteDatabaseFiles(plaintextBackup);
-            deleteSidecar(plaintextFile, "-wal");
-            deleteSidecar(plaintextFile, "-shm");
+            deleteLegacySidecars(plaintextFile);
+            deleteDatabaseFilesStrict(plaintextBackup);
             deleteSidecar(encryptedTemp, "-wal");
             deleteSidecar(encryptedTemp, "-shm");
         } catch (Exception e) {
