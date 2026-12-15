@@ -14,6 +14,7 @@ package org.telegram.messenger;
 import android.content.Context;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import android.util.AtomicFile;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -192,7 +193,9 @@ public final class SecureKeyVault {
     }
 
     private static void validatePurpose(String purpose) {
-        validatePurpose(purpose);
+        if (purpose == null || purpose.length() == 0 || purpose.length() > MAX_PURPOSE_LENGTH) {
+            throw new IllegalArgumentException("Purpose must contain 1 to 128 characters");
+        }
     }
 
     private static void validateFileName(String fileName) {
@@ -271,9 +274,7 @@ public final class SecureKeyVault {
 
     private static void validateInput(int account, String purpose, byte[] data) {
         validateAccount(account);
-        if (purpose == null || purpose.length() == 0 || purpose.length() > MAX_PURPOSE_LENGTH) {
-            throw new IllegalArgumentException("Purpose must contain 1 to 128 characters");
-        }
+        validatePurpose(purpose);
         if (data == null) {
             throw new IllegalArgumentException("Secret data must not be null");
         }
