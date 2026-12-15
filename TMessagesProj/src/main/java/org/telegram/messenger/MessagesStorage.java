@@ -316,11 +316,12 @@ public class MessagesStorage extends BaseController {
         walCacheFile = new File(filesDir, "cache4.db-wal");
         shmCacheFile = new File(filesDir, "cache4.db-shm");
 
-        boolean createTable = !SQLiteDatabase.hasExistingDatabaseOrMigrationArtifacts(cacheFile);
+        boolean createTable = false;
 
         databaseCreated = false;
         try {
             database = new SQLiteDatabase(cacheFile.getPath(), currentAccount);
+            createTable = database.wasCreated();
             database.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
             database.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
             database.executeFast("PRAGMA journal_mode = WAL").stepThis().dispose();
