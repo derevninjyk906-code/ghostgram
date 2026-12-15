@@ -59,6 +59,7 @@ public class SQLiteDatabase {
 
             created = !databaseFile.exists();
             database = openEncryptedDatabase(databaseFile, key);
+            executePragma(database, "PRAGMA cipher_memory_security = ON");
             executePragma(database, "PRAGMA secure_delete = ON");
             executePragma(database, "PRAGMA temp_store = MEMORY");
             executePragma(database, "PRAGMA journal_mode = WAL");
@@ -168,6 +169,13 @@ public class SQLiteDatabase {
                     plaintextFile, (net.zetetic.database.sqlcipher.SQLiteDatabase.CursorFactory) null);
 
             int userVersion = 0;
+            try (Cursor integrityCursor = source.rawQuery("PRAGMA integrity_check", new Object[0])) {
+                if (!integrityCursor.moveToFirst()
+                        || !"ok".equalsIgnoreCase(integrityCursor.getString(0))) {
+                    throw new IOException("Plaintext database failed integrity verification");
+                }
+            }
+
             try (Cursor versionCursor = source.rawQuery("PRAGMA user_version", new Object[0])) {
                 if (versionCursor.moveToFirst()) {
                     userVersion = versionCursor.getInt(0);
@@ -244,6 +252,15 @@ public class SQLiteDatabase {
         net.zetetic.database.sqlcipher.SQLiteDatabase db = null;
         try {
             db = openEncryptedDatabase(file, key);
+            try (Cursor cipherCursor = db.rawQuery("PRAGMA cipher_version", new Object[0])) {
+                if (!cipherCursor.moveToFirst()) {
+                    return false;
+                }
+                String cipherVersion = cipherCursor.getString(0);
+                if (cipherVersion == null || cipherVersion.length() == 0) {
+                    return false;
+                }
+            }
             try (Cursor cursor = db.rawQuery("PRAGMA integrity_check", new Object[0])) {
                 return cursor.moveToFirst() && "ok".equalsIgnoreCase(cursor.getString(0));
             }
