@@ -21,6 +21,33 @@ test("Ghostgram API rejects weak server secrets", () => {
   );
 });
 
+test("private API responses explicitly disable all HTTP caching", async t => {
+  const app = createApp({
+    pool: { query: async () => ({ rows: [] }) },
+    env: {
+      JWT_SECRET: "test-jwt-secret-that-is-at-least-32-chars",
+      ADMIN_API_KEY: "test-admin-key-that-is-at-least-32-chars"
+    }
+  });
+  const server = app.listen(0);
+  t.after(() => server.close());
+  await new Promise(resolve => server.once("listening", resolve));
+
+  const response = await fetch("http://127.0.0.1:" + server.address().port + "/v1/private-cache-probe");
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("pragma"), "no-cache");
+  assert.equal(response.headers.get("expires"), "0");
+
+  const malformed = await fetch("http://127.0.0.1:" + server.address().port + "/v1/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{"
+  });
+  assert.equal(malformed.status, 400);
+  assert.equal(malformed.headers.get("cache-control"), "no-store");
+});
+
 
 test("baseline API rate limit rejects excess requests", async t => {
   const app = createApp({
