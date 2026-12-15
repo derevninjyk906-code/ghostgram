@@ -145,8 +145,8 @@ public class SQLiteDatabase {
             }
 
             try (Cursor checkpoint = source.rawQuery("PRAGMA wal_checkpoint(FULL)", new Object[0])) {
-                while (checkpoint.moveToNext()) {
-                    // Drain checkpoint result.
+                if (!checkpoint.moveToFirst() || checkpoint.getInt(0) != 0) {
+                    throw new IOException("Unable to checkpoint the plaintext database WAL");
                 }
             }
 
@@ -227,19 +227,20 @@ public class SQLiteDatabase {
         }
     }
 
-    private static void deleteDatabaseFiles(File file) {
+    private static void deleteDatabaseFiles(File file) throws IOException {
         deleteSidecar(file, "-wal");
         deleteSidecar(file, "-shm");
         deleteSidecar(file, "-journal");
-        if (file.exists()) {
-            file.delete();
-        }
+        deleteIfExists(file);
     }
 
-    private static void deleteSidecar(File file, String suffix) {
-        File sidecar = new File(file.getPath() + suffix);
-        if (sidecar.exists()) {
-            sidecar.delete();
+    private static void deleteSidecar(File file, String suffix) throws IOException {
+        deleteIfExists(new File(file.getPath() + suffix));
+    }
+
+    private static void deleteIfExists(File file) throws IOException {
+        if (file.exists() && !file.delete() && file.exists()) {
+            throw new IOException("Unable to remove obsolete database file: " + file.getName());
         }
     }
 
