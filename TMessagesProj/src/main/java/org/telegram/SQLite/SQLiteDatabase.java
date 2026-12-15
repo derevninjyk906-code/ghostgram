@@ -26,7 +26,7 @@ public class SQLiteDatabase {
     private static final String BACKUP_SUFFIX = ".plaintext.bak";
 
     private final net.zetetic.database.sqlcipher.SQLiteDatabase database;
-    private final byte[] databaseKey;
+    private byte[] databaseKey;
     private boolean inTransaction;
     private boolean isOpen = true;
 
@@ -320,8 +320,13 @@ public class SQLiteDatabase {
                 database.close();
             } catch (RuntimeException e) {
                 // Do not log SQL arguments or database contents.
+            } finally {
+                if (databaseKey != null) {
+                    Arrays.fill(databaseKey, (byte) 0);
+                    databaseKey = null;
+                }
+                isOpen = false;
             }
-            isOpen = false;
         }
     }
 
