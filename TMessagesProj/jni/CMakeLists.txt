@@ -167,16 +167,6 @@ target_compile_features(wallet_engine_jni PRIVATE cxx_std_20)
 set_target_properties(wallet_engine_jni PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(wallet_engine_jni PRIVATE wallet_engine_cpp)
 
-#sqlite
-add_library(sqlite STATIC
-        sqlite/sqlite3.c)
-target_compile_options(sqlite PUBLIC
-        -fno-strict-aliasing -Oz)
-set_target_properties(sqlite PROPERTIES
-        ANDROID_ARM_MODE arm)
-target_compile_definitions(sqlite PUBLIC
-        NULL=0 SOCKLEN_T=socklen_t LOCALE_NOT_USED ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE HAVE_STRCHRNUL=0 ANDROID_ARMV6_IDCT)
-
 #breakpad
 add_library(breakpad STATIC
         third_party/breakpad/src/client/linux/crash_generation/crash_generation_client.cc
@@ -220,7 +210,6 @@ add_library(${NATIVE_LIB} SHARED
         webm_encoder.c
         image.cpp
         intro/IntroRenderer.c
-        SqliteWrapper.cpp
         utilities.cpp
         gifvideo.cpp
         lottie.cpp
@@ -303,7 +292,6 @@ target_link_libraries(${NATIVE_LIB}
         tlottie
         wallet_engine_jni
         wallet_engine_cpp
-        sqlite
         swscale
         avformat
         avcodec

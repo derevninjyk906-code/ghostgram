@@ -1771,14 +1771,14 @@ public class DatabaseMigrationHelper {
         try {
             time = System.currentTimeMillis();
 
-            newDatabase = new SQLiteDatabase(cacheFile.getPath());
+            newDatabase = new SQLiteDatabase(cacheFile.getPath(), currentAccount);
             newDatabase.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
             newDatabase.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
             newDatabase.executeFast("PRAGMA journal_mode = WAL").stepThis().dispose();
             newDatabase.executeFast("PRAGMA journal_size_limit = 10485760").stepThis().dispose();
 
             MessagesStorage.createTables(newDatabase);
-            newDatabase.executeFast("ATTACH DATABASE \"" + oldDatabaseFile.getAbsolutePath() + "\" AS old;").stepThis().dispose();
+            newDatabase.attachDatabase(oldDatabaseFile, "old");
 
             int version = newDatabase.executeInt("PRAGMA old.user_version");
             if (version != MessagesStorage.LAST_DB_VERSION) {

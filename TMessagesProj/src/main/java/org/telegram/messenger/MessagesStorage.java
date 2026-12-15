@@ -319,11 +319,9 @@ public class MessagesStorage extends BaseController {
         boolean createTable = false;
 
         databaseCreated = false;
-        if (!cacheFile.exists()) {
-            createTable = true;
-        }
         try {
-            database = new SQLiteDatabase(cacheFile.getPath());
+            database = new SQLiteDatabase(cacheFile.getPath(), currentAccount);
+            createTable = database.wasCreated();
             database.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
             database.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
             database.executeFast("PRAGMA journal_mode = WAL").stepThis().dispose();
@@ -436,7 +434,7 @@ public class MessagesStorage extends BaseController {
         FileLog.e("Database restored = " + restored);
         if (restored) {
             try {
-                database = new SQLiteDatabase(cacheFile.getPath());
+                database = new SQLiteDatabase(cacheFile.getPath(), currentAccount);
                 database.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
                 database.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
                 database.executeFast("PRAGMA journal_mode = WAL").stepThis().dispose();
