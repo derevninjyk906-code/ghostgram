@@ -43,7 +43,7 @@ configurations.all {
 
 dependencies {
     // SQLCipher encrypts the local SQLite database at rest (Android API 23+).
-    implementation 'net.zetetic:sqlcipher-android:4.21.0@aar'
+    implementation 'net.zetetic:sqlcipher-android:4.21.0'
     implementation 'androidx.sqlite:sqlite:2.7.0'
     // Keep direct dependencies used by current upstream Android sources explicit.
     testImplementation 'junit:junit:4.13.2'
