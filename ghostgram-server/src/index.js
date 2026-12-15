@@ -45,7 +45,8 @@ const migrationFiles = [
   "../db/migrations/008_chat_controls.sql",
   "../db/migrations/009_call_maintenance_indexes.sql",
   "../db/migrations/010_session_revocation.sql",
-  "../db/migrations/011_e2ee_message_storage.sql"
+  "../db/migrations/011_e2ee_message_storage.sql",
+  "../db/migrations/012_e2ee_device_keys.sql"
 ];
 
 async function acquireDatabaseClient() {
