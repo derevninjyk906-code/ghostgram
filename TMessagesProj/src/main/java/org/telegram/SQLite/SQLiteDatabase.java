@@ -34,6 +34,16 @@ public class SQLiteDatabase {
         System.loadLibrary("sqlcipher");
     }
 
+    /** Returns true when the main database or an interrupted migration artifact exists. */
+    public static boolean hasExistingDatabaseOrMigrationArtifacts(File databaseFile) {
+        if (databaseFile == null) {
+            throw new IllegalArgumentException("Database file must not be null");
+        }
+        return databaseFile.exists()
+                || new File(databaseFile.getPath() + TEMP_SUFFIX).exists()
+                || new File(databaseFile.getPath() + BACKUP_SUFFIX).exists();
+    }
+
     public SQLiteDatabase(String fileName) throws SQLiteException {
         this(fileName, UserConfig.selectedAccount);
     }
