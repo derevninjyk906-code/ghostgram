@@ -262,6 +262,17 @@ public class SQLiteDatabase {
         deleteIfExists(file);
     }
 
+    private static void deleteLegacySidecars(File databaseFile) throws IOException {
+        deleteSidecar(databaseFile, "-wal");
+        deleteSidecar(databaseFile, "-shm");
+        deleteSidecar(databaseFile, "-journal");
+    }
+
+    private static void deleteDatabaseFilesStrict(File file) throws IOException {
+        deleteLegacySidecars(file);
+        deleteIfExists(file);
+    }
+
     private static void deleteSidecar(File file, String suffix) throws IOException {
         deleteIfExists(new File(file.getPath() + suffix));
     }
