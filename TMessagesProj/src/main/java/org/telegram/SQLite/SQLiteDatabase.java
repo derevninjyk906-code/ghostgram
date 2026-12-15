@@ -112,8 +112,15 @@ public class SQLiteDatabase {
         }
         byte[] header = new byte[16];
         try (FileInputStream input = new FileInputStream(file)) {
-            int read = input.read(header);
-            return read == 16 && Arrays.equals(
+            int offset = 0;
+            while (offset < header.length) {
+                int read = input.read(header, offset, header.length - offset);
+                if (read < 0) {
+                    return false;
+                }
+                offset += read;
+            }
+            return Arrays.equals(
                     header, new byte[] {'S','Q','L','i','t','e',' ','f','o','r','m','a','t',' ','3',0});
         }
     }
