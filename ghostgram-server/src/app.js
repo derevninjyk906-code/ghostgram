@@ -46,6 +46,16 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
   app.use(helmet());
   app.use(express.json({ limit: "32kb" }));
 
+  // Account, chat, and entitlement responses must never be stored by browsers,
+  // intermediary caches, or WebView caches. This is especially important while
+  // the development API still carries plaintext message bodies before E2EE lands.
+  app.use("/v1", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+
   if (env.CORS_ORIGIN) {
     app.use((req, res, next) => {
       const origin = req.get("origin");
