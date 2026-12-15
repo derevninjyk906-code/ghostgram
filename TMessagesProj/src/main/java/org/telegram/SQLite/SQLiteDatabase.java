@@ -26,22 +26,13 @@ public class SQLiteDatabase {
     private static final String BACKUP_SUFFIX = ".plaintext.bak";
 
     private final net.zetetic.database.sqlcipher.SQLiteDatabase database;
-    private byte[] databaseKey;
+    private final int account;
+    private final boolean created;
     private boolean inTransaction;
     private boolean isOpen = true;
 
     static {
         System.loadLibrary("sqlcipher");
-    }
-
-    /** Returns true when the main database or an interrupted migration artifact exists. */
-    public static boolean hasExistingDatabaseOrMigrationArtifacts(File databaseFile) {
-        if (databaseFile == null) {
-            throw new IllegalArgumentException("Database file must not be null");
-        }
-        return databaseFile.exists()
-                || new File(databaseFile.getPath() + TEMP_SUFFIX).exists()
-                || new File(databaseFile.getPath() + BACKUP_SUFFIX).exists();
     }
 
     public SQLiteDatabase(String fileName) throws SQLiteException {
@@ -66,6 +57,7 @@ public class SQLiteDatabase {
                 throw new IOException("Database exists but cannot be authenticated with its Keystore key");
             }
 
+            created = !databaseFile.exists();
             database = openEncryptedDatabase(databaseFile, key);
             executePragma(database, "PRAGMA secure_delete = ON");
             executePragma(database, "PRAGMA temp_store = MEMORY");
@@ -93,8 +85,16 @@ public class SQLiteDatabase {
             return key;
         }
 
+        File temp = new File(databaseFile.getPath() + TEMP_SUFFIX);
+        File backup = new File(databaseFile.getPath() + BACKUP_SUFFIX);
         if (databaseFile.exists() && !isPlaintextSQLite(databaseFile)) {
             throw new IOException("Database key is missing; refusing to overwrite or reset existing data");
+        }
+        if (!databaseFile.exists() && temp.exists() && !backup.exists()) {
+            throw new IOException("Migration key is missing; refusing to discard the only encrypted database copy");
+        }
+        if (backup.exists() && !isPlaintextSQLite(backup)) {
+            throw new IOException("Migration backup key is missing; refusing to discard the backup");
         }
 
         key = new byte[32];
@@ -138,10 +138,21 @@ public class SQLiteDatabase {
                     throw new IOException("Unable to restore database after interrupted migration");
                 }
             }
+        } else if (!databaseFile.exists() && temp.exists()) {
+            if (verifyEncryptedDatabase(temp, key)) {
+                if (!temp.renameTo(databaseFile)) {
+                    throw new IOException("Unable to restore encrypted database from migration temporary file");
+                }
+            } else {
+                deleteDatabaseFiles(temp);
+            }
         }
 
-        if (temp.exists() && databaseFile.exists() && isPlaintextSQLite(databaseFile)) {
-            deleteDatabaseFiles(temp);
+        if (temp.exists() && databaseFile.exists()) {
+            // A valid main database is authoritative; a leftover temporary file is not needed.
+            if (isPlaintextSQLite(databaseFile) || verifyEncryptedDatabase(databaseFile, key)) {
+                deleteDatabaseFiles(temp);
+            }
         }
     }
 
@@ -340,6 +351,10 @@ public class SQLiteDatabase {
         return 0;
     }
 
+    public boolean wasCreated() {
+        return created;
+    }
+
     public void close() {
         if (isOpen) {
             try {
@@ -348,10 +363,6 @@ public class SQLiteDatabase {
             } catch (RuntimeException e) {
                 // Do not log SQL arguments or database contents.
             } finally {
-                if (databaseKey != null) {
-                    Arrays.fill(databaseKey, (byte) 0);
-                    databaseKey = null;
-                }
                 isOpen = false;
             }
         }
