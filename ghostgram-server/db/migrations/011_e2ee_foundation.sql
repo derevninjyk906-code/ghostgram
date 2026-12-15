@@ -6,7 +6,7 @@
 CREATE TABLE IF NOT EXISTS user_devices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    device_number SMALLINT NOT NULL CHECK (device_number BETWEEN 1 AND 65535),
+    device_number SMALLINT NOT NULL CHECK (device_number BETWEEN 1 AND 32767),
     registration_id INTEGER NOT NULL CHECK (registration_id BETWEEN 1 AND 16380),
     identity_key BYTEA NOT NULL,
     signed_prekey_id INTEGER NOT NULL CHECK (signed_prekey_id >= 0),
@@ -72,7 +72,9 @@ ALTER TABLE messages
             body IS NULL
             AND ciphertext IS NOT NULL
             AND octet_length(ciphertext) BETWEEN 1 AND 65536
+            AND ciphertext_type IS NOT NULL
             AND ciphertext_type IN ('prekey', 'signal')
+            AND e2ee_version IS NOT NULL
             AND e2ee_version > 0
             AND sender_device_id IS NOT NULL
             AND recipient_device_id IS NOT NULL
