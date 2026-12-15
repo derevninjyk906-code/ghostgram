@@ -42,7 +42,15 @@ public class SQLitePreparedStatement {
     public int step() throws SQLiteException {
         checkFinalized();
         try {
-            statement.execute();
+            if (query.trim().regionMatches(true, 0, "PRAGMA", 0, 6)) {
+                try (android.database.Cursor cursor = database.rawQuery(query, new Object[0])) {
+                    while (cursor.moveToNext()) {
+                        // PRAGMA assignments can return a result row.
+                    }
+                }
+            } else {
+                statement.execute();
+            }
             return 1;
         } catch (RuntimeException e) {
             throw new SQLiteException("Unable to execute SQL statement: " + e.getMessage());
