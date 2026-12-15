@@ -38,6 +38,14 @@ test("private API responses explicitly disable all HTTP caching", async t => {
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.equal(response.headers.get("pragma"), "no-cache");
   assert.equal(response.headers.get("expires"), "0");
+
+  const malformed = await fetch("http://127.0.0.1:" + server.address().port + "/v1/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{"
+  });
+  assert.equal(malformed.status, 400);
+  assert.equal(malformed.headers.get("cache-control"), "no-store");
 });
 
 
