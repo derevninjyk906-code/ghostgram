@@ -286,7 +286,7 @@ public class SQLiteDatabase {
         return new SQLitePreparedStatement(this, sql).query(args);
     }
 
-    Cursor rawQuery(String sql, Object[] args) {
+    Cursor rawQuery(String sql, Object[] args) throws SQLiteException {
         checkOpened();
         Object[] normalized = args == null ? new Object[0] : args.clone();
         for (int i = 0; i < normalized.length; i++) {
@@ -297,7 +297,7 @@ public class SQLiteDatabase {
         return database.rawQuery(sql, normalized);
     }
 
-    SQLiteStatement compileStatement(String sql) {
+    SQLiteStatement compileStatement(String sql) throws SQLiteException {
         checkOpened();
         return database.compileStatement(sql);
     }
