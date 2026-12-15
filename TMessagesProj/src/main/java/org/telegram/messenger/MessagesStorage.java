@@ -316,12 +316,9 @@ public class MessagesStorage extends BaseController {
         walCacheFile = new File(filesDir, "cache4.db-wal");
         shmCacheFile = new File(filesDir, "cache4.db-shm");
 
-        boolean createTable = false;
+        boolean createTable = !SQLiteDatabase.hasExistingDatabaseOrMigrationArtifacts(cacheFile);
 
         databaseCreated = false;
-        if (!cacheFile.exists()) {
-            createTable = true;
-        }
         try {
             database = new SQLiteDatabase(cacheFile.getPath(), currentAccount);
             database.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
