@@ -55,10 +55,10 @@ public class SQLiteDatabase {
             }
 
             database = openEncryptedDatabase(databaseFile, databaseKey);
-            database.execSQL("PRAGMA secure_delete = ON");
-            database.execSQL("PRAGMA temp_store = MEMORY");
-            database.execSQL("PRAGMA journal_mode = WAL");
-            database.execSQL("PRAGMA journal_size_limit = 10485760");
+            executePragma(database, "PRAGMA secure_delete = ON");
+            executePragma(database, "PRAGMA temp_store = MEMORY");
+            executePragma(database, "PRAGMA journal_mode = WAL");
+            executePragma(database, "PRAGMA journal_size_limit = 10485760");
         } catch (Exception e) {
             if (e instanceof SQLiteException) {
                 throw (SQLiteException) e;
@@ -160,7 +160,7 @@ public class SQLiteDatabase {
                 }
             }
 
-            source.execSQL("PRAGMA encrypted.user_version = " + userVersion);
+            executePragma(source, "PRAGMA encrypted.user_version = " + userVersion);
             source.execSQL("DETACH DATABASE encrypted");
             source.close();
             source = null;
@@ -191,6 +191,14 @@ public class SQLiteDatabase {
             }
             deleteDatabaseFiles(encryptedTemp);
             throw e;
+        }
+    }
+
+    private static void executePragma(net.zetetic.database.sqlcipher.SQLiteDatabase db, String sql) {
+        try (Cursor cursor = db.rawQuery(sql, new Object[0])) {
+            while (cursor.moveToNext()) {
+                // Drain PRAGMA result rows.
+            }
         }
     }
 
