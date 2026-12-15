@@ -19,6 +19,7 @@ import android.util.AtomicFile;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -159,9 +160,6 @@ public final class SecureKeyVault {
         validateFileName(fileName);
         File directory = new File(context.getFilesDir(), "ghostgram-secure/account" + account);
         AtomicFile atomicFile = new AtomicFile(new File(directory, fileName));
-        if (!atomicFile.getBaseFile().exists()) {
-            return null;
-        }
         byte[] envelope;
         try (FileInputStream input = atomicFile.openRead();
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -176,6 +174,8 @@ public final class SecureKeyVault {
                 output.write(buffer, 0, count);
             }
             envelope = output.toByteArray();
+        } catch (FileNotFoundException e) {
+            return null;
         }
         return decrypt(account, purpose, envelope);
     }
