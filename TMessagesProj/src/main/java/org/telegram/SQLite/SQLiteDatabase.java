@@ -39,6 +39,8 @@ public class SQLiteDatabase {
     }
 
     public SQLiteDatabase(String fileName, int account) throws SQLiteException {
+        this.account = account;
+        byte[] key = null;
         try {
             File databaseFile = new File(fileName);
             File parent = databaseFile.getParentFile();
@@ -46,15 +48,15 @@ public class SQLiteDatabase {
                 throw new IOException("Unable to create database directory");
             }
 
-            databaseKey = loadOrCreateDatabaseKey(databaseFile, account);
-            recoverInterruptedMigration(databaseFile, databaseKey);
+            key = loadOrCreateDatabaseKey(databaseFile, account);
+            recoverInterruptedMigration(databaseFile, key);
             if (databaseFile.exists() && isPlaintextSQLite(databaseFile)) {
-                migratePlaintextDatabase(databaseFile, databaseKey);
-            } else if (databaseFile.exists() && !verifyEncryptedDatabase(databaseFile, databaseKey)) {
+                migratePlaintextDatabase(databaseFile, key);
+            } else if (databaseFile.exists() && !verifyEncryptedDatabase(databaseFile, key)) {
                 throw new IOException("Database exists but cannot be authenticated with its Keystore key");
             }
 
-            database = openEncryptedDatabase(databaseFile, databaseKey);
+            database = openEncryptedDatabase(databaseFile, key);
             executePragma(database, "PRAGMA secure_delete = ON");
             executePragma(database, "PRAGMA temp_store = MEMORY");
             executePragma(database, "PRAGMA journal_mode = WAL");
@@ -64,6 +66,10 @@ public class SQLiteDatabase {
                 throw (SQLiteException) e;
             }
             throw new SQLiteException("Unable to open encrypted Ghostgram database: " + e.getMessage());
+        } finally {
+            if (key != null) {
+                Arrays.fill(key, (byte) 0);
+            }
         }
     }
 
@@ -300,11 +306,21 @@ public class SQLiteDatabase {
         if (file == null || alias == null || !alias.matches("[A-Za-z_][A-Za-z0-9_]{0,30}")) {
             throw new IllegalArgumentException("Invalid attached database");
         }
+        byte[] key = null;
         try {
+            key = SecureKeyVault.readSecret(
+                    ApplicationLoader.applicationContext, account, KEY_PURPOSE, KEY_FILE);
+            if (key == null || key.length != 32) {
+                throw new IOException("Account database key is unavailable");
+            }
             database.execSQL("ATTACH DATABASE ? AS " + alias + " KEY ?",
-                    new Object[] { file.getAbsolutePath(), databaseKey });
-        } catch (RuntimeException e) {
+                    new Object[] { file.getAbsolutePath(), key });
+        } catch (Exception e) {
             throw new SQLiteException("Unable to attach encrypted database: " + e.getMessage());
+        } finally {
+            if (key != null) {
+                Arrays.fill(key, (byte) 0);
+            }
         }
     }
 
