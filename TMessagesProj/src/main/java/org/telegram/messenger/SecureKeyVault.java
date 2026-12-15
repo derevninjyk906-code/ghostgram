@@ -11,10 +11,15 @@
  */
 package org.telegram.messenger;
 
+import android.content.Context;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.Key;
@@ -36,6 +41,7 @@ public final class SecureKeyVault {
     private static final int GCM_TAG_LENGTH_BITS = 128;
     private static final int GCM_TAG_LENGTH_BYTES = GCM_TAG_LENGTH_BITS / 8;
     private static final int MAX_PURPOSE_LENGTH = 128;
+    private static final int MAX_STORED_SECRET_BYTES = 1024 * 1024;
 
     private SecureKeyVault() {
     }
@@ -103,6 +109,98 @@ public final class SecureKeyVault {
         return cipher.doFinal(ciphertext);
     }
 
+    /**
+     * Encrypts and atomically stores a small secret in app-private internal
+     * storage. The file contains only the versioned AES-GCM envelope.
+     */
+    public static void storeSecret(Context context, int account, String purpose,
+                                   String fileName, byte[] plaintext)
+            throws GeneralSecurityException, IOException {
+        if (context == null) {
+            throw new IllegalArgumentException("Context must not be null");
+        }
+        validateFileName(fileName);
+        if (plaintext == null || plaintext.length > MAX_STORED_SECRET_BYTES) {
+            throw new IllegalArgumentException("Secret exceeds the 1 MiB storage limit");
+        }
+        byte[] envelope = encrypt(account, purpose, plaintext);
+        File directory = new File(context.getFilesDir(), "ghostgram-secure/account" + account);
+        if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory()) {
+            throw new IOException("Unable to create secure storage directory");
+        }
+        AtomicFile atomicFile = new AtomicFile(new File(directory, fileName));
+        FileOutputStream output = null;
+        try {
+            output = atomicFile.startWrite();
+            output.write(envelope);
+            atomicFile.finishWrite(output);
+        } catch (IOException e) {
+            if (output != null) {
+                atomicFile.failWrite(output);
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Reads and authenticates a secret previously stored with storeSecret().
+     * Returns null only when no file exists; corruption and authentication
+     * failures are surfaced and never treated as plaintext.
+     */
+    public static byte[] readSecret(Context context, int account, String purpose,
+                                    String fileName)
+            throws GeneralSecurityException, IOException {
+        if (context == null) {
+            throw new IllegalArgumentException("Context must not be null");
+        }
+        validateAccount(account);
+        validatePurpose(purpose);
+        validateFileName(fileName);
+        File directory = new File(context.getFilesDir(), "ghostgram-secure/account" + account);
+        AtomicFile atomicFile = new AtomicFile(new File(directory, fileName));
+        if (!atomicFile.getBaseFile().exists()) {
+            return null;
+        }
+        byte[] envelope;
+        try (FileInputStream input = atomicFile.openRead();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > MAX_STORED_SECRET_BYTES + 64) {
+                    throw new IOException("Encrypted secret file exceeds the size limit");
+                }
+                output.write(buffer, 0, count);
+            }
+            envelope = output.toByteArray();
+        }
+        return decrypt(account, purpose, envelope);
+    }
+
+    /** Deletes one encrypted secret file without deleting the account key. */
+    public static void deleteSecret(Context context, int account, String fileName)
+            throws IOException {
+        if (context == null) {
+            throw new IllegalArgumentException("Context must not be null");
+        }
+        validateAccount(account);
+        validateFileName(fileName);
+        File directory = new File(context.getFilesDir(), "ghostgram-secure/account" + account);
+        new AtomicFile(new File(directory, fileName)).delete();
+    }
+
+    private static void validatePurpose(String purpose) {
+        validatePurpose(purpose);
+    }
+
+    private static void validateFileName(String fileName) {
+        if (fileName == null || !fileName.matches("[A-Za-z0-9._-]{1,80}")
+                || ".".equals(fileName) || "..".equals(fileName)) {
+            throw new IllegalArgumentException("Invalid secure storage file name");
+        }
+    }
     /**
      * Deletes the account's wrapping key. Any ciphertext encrypted with that
      * key becomes permanently unreadable. Call only during an explicit
