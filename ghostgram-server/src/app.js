@@ -30,7 +30,7 @@ function publicUser(row) {
   };
 }
 
-export function createApp({ pool, env = process.env, onMessage = () => {}, onAccountDeleted = () => {} }) {
+export function createApp({ pool, env = process.env, onMessage = () => {}, onAccountDeleted = () => {}, onSessionRevoked = () => {} }) {
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
     throw new Error("JWT_SECRET must contain at least 32 characters");
   }
@@ -255,6 +255,8 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
         "UPDATE users SET token_version = token_version + 1 WHERE id = $1",
         [req.user.id]
       );
+      // Invalidate already-authenticated realtime sockets as well as future HTTP requests.
+      try { onSessionRevoked(req.user.id); } catch {}
       res.json({ loggedOut: true, sessionsRevoked: true });
     } catch (error) {
       next(error);
@@ -1196,6 +1198,14 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
           "SELECT id FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE",
           [[req.user.id, recipient.id]]
         );
+        const blocked = await client.query(
+          "SELECT 1 FROM user_blocks WHERE (blocker_user_id = $1 AND blocked_user_id = $2) OR (blocker_user_id = $2 AND blocked_user_id = $1) LIMIT 1",
+          [req.user.id, recipient.id]
+        );
+        if (blocked.rows[0]) {
+          await client.query("ROLLBACK");
+          return res.status(403).json({ error: "call_blocked" });
+        }
         const active = await client.query(
           "SELECT id FROM calls WHERE status IN ('ringing', 'accepted') AND (caller_user_id IN ($1, $2) OR callee_user_id IN ($1, $2)) LIMIT 1",
           [req.user.id, recipient.id]

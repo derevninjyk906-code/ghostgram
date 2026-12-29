@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/ghostgram-calls-premium
+      - 'hardening/**'
     paths:
       - "ghostgram-server/**"
       - ".github/workflows/ghostgram-server-tests.yml"
