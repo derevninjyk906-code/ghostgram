@@ -44,7 +44,8 @@ const migrationFiles = [
   "../db/migrations/007_nft_collections_expansion.sql",
   "../db/migrations/008_chat_controls.sql",
   "../db/migrations/009_call_maintenance_indexes.sql",
-  "../db/migrations/010_session_revocation.sql"
+  "../db/migrations/010_session_revocation.sql",
+  "../db/migrations/011_e2ee_message_storage.sql"
 ];
 
 async function acquireDatabaseClient() {
