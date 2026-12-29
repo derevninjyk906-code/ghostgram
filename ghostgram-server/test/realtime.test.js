@@ -110,11 +110,15 @@ test("realtime sockets can unsubscribe from a chat and stop receiving its events
     type: "unsubscribed", chatId: CHAT_ID
   });
 
+  let receivedAfterUnsubscribe = 0;
+  const countUnexpectedEvent = () => { receivedAfterUnsubscribe += 1; };
+  second.on("message", countUnexpectedEvent);
   f.realtime.publishMessage({
     chatId: CHAT_ID,
     message: { id: "message-after-unsubscribe", senderUserId: "user-1" }
   });
-  await new Promise(resolve => setTimeout(resolve, 30));
-  assert.equal(second.listenerCount("message"), 0);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  second.off("message", countUnexpectedEvent);
+  assert.equal(receivedAfterUnsubscribe, 0);
   assert.equal(second.readyState, WebSocket.OPEN);
 });
