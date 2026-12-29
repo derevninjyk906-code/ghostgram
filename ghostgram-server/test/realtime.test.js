@@ -9,11 +9,16 @@ import { attachRealtime } from "../src/realtime.js";
 const SECRET = "test-jwt-secret-that-is-at-least-32-chars";
 const CHAT_ID = "11111111-1111-4111-8111-111111111111";
 
-function fixture({ delayUserLookup = false } = {}) {
+function fixture({ delayUserLookup = false, failFirstUserLookup = false } = {}) {
+  let shouldFailUserLookup = failFirstUserLookup;
   const pool = {
     query: async (sql, params = []) => {
       if (sql.includes("SELECT id, token_version FROM users")) {
         if (delayUserLookup) await new Promise(resolve => setTimeout(resolve, 40));
+        if (shouldFailUserLookup) {
+          shouldFailUserLookup = false;
+          throw new Error("temporary database failure");
+        }
         return { rows: [{ id: params[0], token_version: 0 }] };
       }
       if (sql.includes("SELECT id FROM users")) return { rows: [{ id: params[0] }] };
@@ -159,4 +164,45 @@ test("concurrent realtime upgrades cannot exceed the per-user connection limit",
   const results = await Promise.all(attempts);
   assert.equal(results.filter(result => result.accepted).length, 5);
   assert.equal(results.filter(result => result.status === 429).length, 1);
+});
+
+
+test("failed WebSocket authentication lookup releases its reserved connection slot", async t => {
+  const f = fixture({ failFirstUserLookup: true });
+  t.after(async () => {
+    await new Promise(resolve => f.server.close(resolve));
+  });
+  const url = await f.url;
+  const failed = new WebSocket(url, {
+    headers: { Authorization: "Bearer " + token("same-user") }
+  });
+  const [response] = await once(failed, "unexpected-response");
+  assert.equal(response.statusCode, 401);
+  response.resume();
+
+  const recovered = await connect(url, "same-user");
+  recovered.terminate();
+});
+
+test("closing a WebSocket releases its slot for a new connection", async t => {
+  const f = fixture();
+  const sockets = [];
+  t.after(async () => {
+    for (const socket of sockets) {
+      if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) socket.terminate();
+    }
+    await new Promise(resolve => f.server.close(resolve));
+  });
+  const url = await f.url;
+  for (let index = 0; index < 5; index++) {
+    sockets.push(await connect(url, "same-user"));
+  }
+
+  const firstClosed = once(sockets[0], "close");
+  sockets[0].close();
+  await firstClosed;
+
+  const replacement = await connect(url, "same-user");
+  sockets.push(replacement);
+  assert.equal(replacement.readyState, WebSocket.OPEN);
 });
