@@ -42,6 +42,9 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     clientTracking: true
   });
   const clientsByUser = new Map();
+  // Include upgrades that are still checking their session in the per-user limit.
+  // This reservation is made synchronously before the first database await.
+  const pendingConnectionsByUser = new Map();
   let stopped = false;
 
   const heartbeat = setInterval(() => {
@@ -67,27 +70,51 @@ export function attachRealtime(server, { pool, jwtSecret }) {
     if (pathname !== "/v1/ws") return rejectUpgrade(socket, 404, "Not Found");
     if (stopped || socket.destroyed) return rejectUpgrade(socket, 503, "Service Unavailable");
 
+    let releaseReservation = () => {};
     try {
       const authorization = request.headers.authorization ?? "";
       const match = authorization.match(/^Bearer (.+)$/i);
       if (!match) return rejectUpgrade(socket);
       const payload = jwt.verify(match[1], jwtSecret, { issuer: "ghostgram" });
-      const result = await pool.query("SELECT id, token_version FROM users WHERE id = $1", [payload.sub]);
-      const userId = result.rows[0]?.id;
-      const tokenVersion = Number(result.rows[0]?.token_version ?? 0);
-      if (!userId || Number(payload.ver ?? 0) !== tokenVersion || socket.destroyed || stopped) {
+      const reservationUserId = payload.sub;
+      if ((typeof reservationUserId !== "string" && typeof reservationUserId !== "number") ||
+          String(reservationUserId).length === 0) {
         return rejectUpgrade(socket);
       }
-      if ((clientsByUser.get(userId)?.size ?? 0) >= MAX_CONNECTIONS_PER_USER) {
+
+      // Reserve a slot before awaiting PostgreSQL. Without this, concurrent upgrades
+      // can all observe the same socket count and exceed the configured maximum.
+      const pending = pendingConnectionsByUser.get(reservationUserId) ?? 0;
+      const active = clientsByUser.get(reservationUserId)?.size ?? 0;
+      if (active + pending >= MAX_CONNECTIONS_PER_USER) {
         return rejectUpgrade(socket, 429, "Too Many Connections");
+      }
+      pendingConnectionsByUser.set(reservationUserId, pending + 1);
+      let reservationHeld = true;
+      releaseReservation = () => {
+        if (!reservationHeld) return;
+        reservationHeld = false;
+        const remaining = (pendingConnectionsByUser.get(reservationUserId) ?? 1) - 1;
+        if (remaining > 0) pendingConnectionsByUser.set(reservationUserId, remaining);
+        else pendingConnectionsByUser.delete(reservationUserId);
+      };
+
+      const result = await pool.query("SELECT id, token_version FROM users WHERE id = $1", [reservationUserId]);
+      const userId = result.rows[0]?.id;
+      const tokenVersion = Number(result.rows[0]?.token_version ?? 0);
+      if (!userId || userId !== reservationUserId ||
+          Number(payload.ver ?? 0) !== tokenVersion || socket.destroyed || stopped) {
+        releaseReservation();
+        return rejectUpgrade(socket);
       }
 
       wss.handleUpgrade(request, socket, head, ws => {
-        if (stopped) {
-          ws.close(1001, "Server shutting down");
-          return;
-        }
-        ws.userId = userId;
+        try {
+          if (stopped) {
+            ws.close(1001, "Server shutting down");
+            return;
+          }
+          ws.userId = userId;
         ws.isAlive = true;
         ws.subscriptions = new Set();
         ws.messageWindowStarted = Date.now();
@@ -162,8 +189,13 @@ export function attachRealtime(server, { pool, jwtSecret }) {
         ws.on("error", error => {
           console.warn("Ghostgram WebSocket client error", error.code ?? error.name ?? "unknown_error");
         });
+        } finally {
+          // The active socket is now counted, or the upgrade was rejected during shutdown.
+          releaseReservation();
+        }
       });
     } catch (error) {
+      releaseReservation();
       if (!socket.destroyed) {
         console.warn("Ghostgram WebSocket upgrade rejected", error.code ?? error.name ?? "unknown_error");
         rejectUpgrade(socket);
