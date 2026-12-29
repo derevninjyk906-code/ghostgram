@@ -84,3 +84,37 @@ test("realtime publishes message notifications only to subscribed chat members",
   });
   assert.equal(third.readyState, WebSocket.OPEN);
 });
+
+
+test("realtime sockets can unsubscribe from a chat and stop receiving its events", async t => {
+  const f = fixture();
+  const sockets = [];
+  t.after(() => {
+    for (const socket of sockets) socket.close();
+    f.server.close();
+  });
+  const url = await f.url;
+  const first = await connect(url, "user-1");
+  const second = await connect(url, "user-2");
+  sockets.push(first, second);
+
+  const subscribed = once(second, "message");
+  second.send(JSON.stringify({ type: "subscribe", chatId: CHAT_ID }));
+  assert.deepEqual(JSON.parse((await subscribed)[0].toString()), {
+    type: "subscribed", chatId: CHAT_ID
+  });
+
+  const unsubscribed = once(second, "message");
+  second.send(JSON.stringify({ type: "unsubscribe", chatId: CHAT_ID }));
+  assert.deepEqual(JSON.parse((await unsubscribed)[0].toString()), {
+    type: "unsubscribed", chatId: CHAT_ID
+  });
+
+  f.realtime.publishMessage({
+    chatId: CHAT_ID,
+    message: { id: "message-after-unsubscribe", senderUserId: "user-1" }
+  });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(second.listenerCount("message"), 0);
+  assert.equal(second.readyState, WebSocket.OPEN);
+});
