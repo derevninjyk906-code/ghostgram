@@ -115,80 +115,81 @@ export function attachRealtime(server, { pool, jwtSecret }) {
             return;
           }
           ws.userId = userId;
-        ws.isAlive = true;
-        ws.subscriptions = new Set();
-        ws.messageWindowStarted = Date.now();
-        ws.messageCount = 0;
-        ws.on("pong", () => { ws.isAlive = true; });
+          ws.isAlive = true;
+          ws.subscriptions = new Set();
+          ws.messageWindowStarted = Date.now();
+          ws.messageCount = 0;
+          ws.on("pong", () => { ws.isAlive = true; });
 
-        let userSockets = clientsByUser.get(userId);
-        if (!userSockets) {
-          userSockets = new Set();
-          clientsByUser.set(userId, userSockets);
-        }
-        userSockets.add(ws);
-        safeSend(ws, { type: "ready" });
+          let userSockets = clientsByUser.get(userId);
+          if (!userSockets) {
+            userSockets = new Set();
+            clientsByUser.set(userId, userSockets);
+          }
+          userSockets.add(ws);
+          safeSend(ws, { type: "ready" });
 
-        ws.on("message", async raw => {
-          const now = Date.now();
-          if (now - ws.messageWindowStarted >= 60000) {
-            ws.messageWindowStarted = now;
-            ws.messageCount = 0;
-          }
-          ws.messageCount += 1;
-          if (ws.messageCount > 120) {
-            ws.close(1008, "Message rate limit exceeded");
-            return;
-          }
-
-          let event;
-          try {
-            event = JSON.parse(raw.toString());
-          } catch {
-            ws.close(1007, "Invalid JSON");
-            return;
-          }
-          if ((event?.type !== "subscribe" && event?.type !== "unsubscribe") ||
-              typeof event.chatId !== "string" || !CHAT_ID_PATTERN.test(event.chatId)) {
-            safeSend(ws, { type: "error", error: "invalid_event" });
-            return;
-          }
-          if (event.type === "unsubscribe") {
-            ws.subscriptions.delete(event.chatId);
-            safeSend(ws, { type: "unsubscribed", chatId: event.chatId });
-            return;
-          }
-          if (ws.subscriptions.size >= MAX_SUBSCRIPTIONS_PER_SOCKET && !ws.subscriptions.has(event.chatId)) {
-            safeSend(ws, { type: "error", error: "subscription_limit" });
-            return;
-          }
-          try {
-            const membership = await pool.query(
-              "SELECT id FROM conversations WHERE id = $1 AND (user_low = $2 OR user_high = $2)",
-              [event.chatId, userId]
-            );
-            if (ws.readyState !== WebSocket.OPEN) return;
-            if (!membership.rows[0]) {
-              safeSend(ws, { type: "error", error: "chat_not_found", chatId: event.chatId });
+          ws.on("message", async raw => {
+            const now = Date.now();
+            if (now - ws.messageWindowStarted >= 60000) {
+              ws.messageWindowStarted = now;
+              ws.messageCount = 0;
+            }
+            ws.messageCount += 1;
+            if (ws.messageCount > 120) {
+              ws.close(1008, "Message rate limit exceeded");
               return;
             }
-            ws.subscriptions.add(event.chatId);
-            safeSend(ws, { type: "subscribed", chatId: event.chatId });
-          } catch (error) {
-            console.error("Ghostgram WebSocket subscription query failed", error.code ?? error.name ?? "unknown_error");
-            safeSend(ws, { type: "error", error: "subscription_failed", chatId: event.chatId });
-          }
-        });
 
-        ws.on("close", () => {
-          const sockets = clientsByUser.get(userId);
-          if (!sockets) return;
-          sockets.delete(ws);
-          if (sockets.size === 0) clientsByUser.delete(userId);
-        });
-        ws.on("error", error => {
-          console.warn("Ghostgram WebSocket client error", error.code ?? error.name ?? "unknown_error");
-        });
+            let event;
+            try {
+              event = JSON.parse(raw.toString());
+            } catch {
+              ws.close(1007, "Invalid JSON");
+              return;
+            }
+            if ((event?.type !== "subscribe" && event?.type !== "unsubscribe") ||
+                typeof event.chatId !== "string" || !CHAT_ID_PATTERN.test(event.chatId)) {
+              safeSend(ws, { type: "error", error: "invalid_event" });
+              return;
+            }
+            if (event.type === "unsubscribe") {
+              ws.subscriptions.delete(event.chatId);
+              safeSend(ws, { type: "unsubscribed", chatId: event.chatId });
+              return;
+            }
+            if (ws.subscriptions.size >= MAX_SUBSCRIPTIONS_PER_SOCKET && !ws.subscriptions.has(event.chatId)) {
+              safeSend(ws, { type: "error", error: "subscription_limit" });
+              return;
+            }
+            try {
+              const membership = await pool.query(
+                "SELECT id FROM conversations WHERE id = $1 AND (user_low = $2 OR user_high = $2)",
+                [event.chatId, userId]
+              );
+              if (ws.readyState !== WebSocket.OPEN) return;
+              if (!membership.rows[0]) {
+                safeSend(ws, { type: "error", error: "chat_not_found", chatId: event.chatId });
+                return;
+              }
+              ws.subscriptions.add(event.chatId);
+              safeSend(ws, { type: "subscribed", chatId: event.chatId });
+            } catch (error) {
+              console.error("Ghostgram WebSocket subscription query failed", error.code ?? error.name ?? "unknown_error");
+              safeSend(ws, { type: "error", error: "subscription_failed", chatId: event.chatId });
+            }
+          });
+
+          ws.on("close", () => {
+            const sockets = clientsByUser.get(userId);
+            if (!sockets) return;
+            sockets.delete(ws);
+            if (sockets.size === 0) clientsByUser.delete(userId);
+          });
+          ws.on("error", error => {
+            console.warn("Ghostgram WebSocket client error", error.code ?? error.name ?? "unknown_error");
+          });
+
         } finally {
           // The active socket is now counted, or the upgrade was rejected during shutdown.
           releaseReservation();
