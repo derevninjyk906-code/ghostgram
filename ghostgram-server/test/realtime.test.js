@@ -45,8 +45,9 @@ function token(userId) {
 
 async function connect(url, userId) {
   const socket = new WebSocket(url, { headers: { Authorization: "Bearer " + token(userId) } });
+  const readyMessage = once(socket, "message");
   await once(socket, "open");
-  const [ready] = await once(socket, "message");
+  const [ready] = await readyMessage;
   assert.deepEqual(JSON.parse(ready.toString()), { type: "ready" });
   return socket;
 }
@@ -176,6 +177,7 @@ test("failed WebSocket authentication lookup releases its reserved connection sl
   const failed = new WebSocket(url, {
     headers: { Authorization: "Bearer " + token("same-user") }
   });
+  failed.on("error", () => {});
   const [response] = await once(failed, "unexpected-response");
   assert.equal(response.statusCode, 401);
   response.resume();
