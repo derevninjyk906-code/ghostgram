@@ -30,6 +30,14 @@ function publicUser(row) {
   };
 }
 
+function publishRealtimeSafely(onMessage, event) {
+  try {
+    onMessage(event);
+  } catch (error) {
+    console.error("Ghostgram realtime publish failed", error.code ?? error.name ?? "unknown_error");
+  }
+}
+
 export function createApp({ pool, env = process.env, onMessage = () => {}, onAccountDeleted = () => {} }) {
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) {
     throw new Error("JWT_SECRET must contain at least 32 characters");
@@ -350,7 +358,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
           [req.params.chatId, req.user.id]
         );
         if (delivered.rowCount > 0) {
-          try { onMessage({ chatId: req.params.chatId, message: { id: delivered.rows[0].id }, eventType: "message_updated" }); } catch {}
+          publishRealtimeSafely(onMessage, { chatId: req.params.chatId, message: { id: delivered.rows[0].id }, eventType: "message_updated" });
         }
         const privacy = await pool.query(
           "SELECT read_receipts_enabled AS enabled FROM users WHERE id = $1",
@@ -362,7 +370,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
             [req.params.chatId, req.user.id]
           );
           if (read.rowCount > 0) {
-            try { onMessage({ chatId: req.params.chatId, message: { id: read.rows[0].id }, eventType: "message_updated" }); } catch {}
+            publishRealtimeSafely(onMessage, { chatId: req.params.chatId, message: { id: read.rows[0].id }, eventType: "message_updated" });
           }
         }
       }
@@ -468,7 +476,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
       );
       await client.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [req.params.chatId]);
       await client.query("COMMIT");
-      try { onMessage({ chatId: req.params.chatId, message: inserted.rows[0] }); } catch (publishError) { console.error("Ghostgram realtime publish failed", publishError.code ?? publishError.name ?? "unknown_error"); }
+      publishRealtimeSafely(onMessage, { chatId: req.params.chatId, message: inserted.rows[0] });
       res.status(201).json({ message: inserted.rows[0] });
     } catch (error) {
       if (client) {
@@ -499,7 +507,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
         [body, messageId, chatId, req.user.id]
       );
       if (!result.rows[0]) return res.status(404).json({ error: "message_not_editable" });
-      try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
+      publishRealtimeSafely(onMessage, { chatId, message: result.rows[0], eventType: "message_updated" });
       res.json({ message: result.rows[0] });
     } catch (error) { next(error); }
   });
@@ -522,7 +530,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
         [body, messageId, chatId, req.user.id]
       );
       if (!result.rows[0]) return res.status(404).json({ error: "message_not_editable" });
-      try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
+      publishRealtimeSafely(onMessage, { chatId, message: result.rows[0], eventType: "message_updated" });
       res.json({ message: result.rows[0] });
     } catch (error) { next(error); }
   });
@@ -541,7 +549,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
         [messageId, chatId, req.user.id]
       );
       if (!result.rows[0]) return res.status(404).json({ error: "message_not_deletable" });
-      try { onMessage({ chatId, message: result.rows[0], eventType: "message_updated" }); } catch {}
+      publishRealtimeSafely(onMessage, { chatId, message: result.rows[0], eventType: "message_updated" });
       res.json({ deleted: true, message: { ...result.rows[0], body: "This message was deleted", deletedAt: new Date().toISOString() } });
     } catch (error) { next(error); }
   });
@@ -569,7 +577,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
         );
         if (!exists.rows[0]) return res.status(404).json({ error: "message_not_found" });
       }
-      try { onMessage({ chatId, message: { id: messageId }, eventType: "message_updated" }); } catch {}
+      publishRealtimeSafely(onMessage, { chatId, message: { id: messageId }, eventType: "message_updated" });
       res.json({ reacted: true, emoji });
     } catch (error) { next(error); }
   });
@@ -588,7 +596,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
            AND (c.user_low = $3 OR c.user_high = $3)`,
         [messageId, chatId, req.user.id, emoji]
       );
-      try { onMessage({ chatId, message: { id: messageId }, eventType: "message_updated" }); } catch {}
+      publishRealtimeSafely(onMessage, { chatId, message: { id: messageId }, eventType: "message_updated" });
       res.json({ removed: true, count: result.rowCount ?? 0 });
     } catch (error) { next(error); }
   });
@@ -608,7 +616,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
            AND (c.user_low = $3 OR c.user_high = $3)`,
         [messageId, chatId, req.user.id, emoji]
       );
-      try { onMessage({ chatId, message: { id: messageId }, eventType: "message_updated" }); } catch {}
+      publishRealtimeSafely(onMessage, { chatId, message: { id: messageId }, eventType: "message_updated" });
       res.json({ removed: true, count: result.rowCount ?? 0 });
     } catch (error) { next(error); }
   });
@@ -641,7 +649,7 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
       );
       if (!result.rows[0]) return res.status(404).json({ error: "message_or_target_not_found" });
       await pool.query("UPDATE conversations SET last_message_at = NOW() WHERE id = $1", [targetChatId]);
-      try { onMessage({ chatId: targetChatId, message: result.rows[0] }); } catch {}
+      publishRealtimeSafely(onMessage, { chatId: targetChatId, message: result.rows[0] });
       res.status(201).json({ message: result.rows[0] });
     } catch (error) { next(error); }
   });

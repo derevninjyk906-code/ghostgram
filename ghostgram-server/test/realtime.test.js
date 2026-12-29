@@ -9,9 +9,13 @@ import { attachRealtime } from "../src/realtime.js";
 const SECRET = "test-jwt-secret-that-is-at-least-32-chars";
 const CHAT_ID = "11111111-1111-4111-8111-111111111111";
 
-function fixture() {
+function fixture({ delayUserLookup = false } = {}) {
   const pool = {
     query: async (sql, params = []) => {
+      if (sql.includes("SELECT id, token_version FROM users")) {
+        if (delayUserLookup) await new Promise(resolve => setTimeout(resolve, 40));
+        return { rows: [{ id: params[0], token_version: 0 }] };
+      }
       if (sql.includes("SELECT id FROM users")) return { rows: [{ id: params[0] }] };
       if (sql.includes("SELECT id FROM conversations")) {
         return { rows: params[1] === "user-1" || params[1] === "user-2" ? [{ id: CHAT_ID }] : [] };
@@ -83,4 +87,76 @@ test("realtime publishes message notifications only to subscribed chat members",
     createdAt: "2026-12-13T10:00:00.000Z"
   });
   assert.equal(third.readyState, WebSocket.OPEN);
+});
+
+
+test("realtime sockets can unsubscribe from a chat and stop receiving its events", async t => {
+  const f = fixture();
+  const sockets = [];
+  t.after(() => {
+    for (const socket of sockets) socket.close();
+    f.server.close();
+  });
+  const url = await f.url;
+  const first = await connect(url, "user-1");
+  const second = await connect(url, "user-2");
+  sockets.push(first, second);
+
+  const subscribed = once(second, "message");
+  second.send(JSON.stringify({ type: "subscribe", chatId: CHAT_ID }));
+  assert.deepEqual(JSON.parse((await subscribed)[0].toString()), {
+    type: "subscribed", chatId: CHAT_ID
+  });
+
+  const unsubscribed = once(second, "message");
+  second.send(JSON.stringify({ type: "unsubscribe", chatId: CHAT_ID }));
+  assert.deepEqual(JSON.parse((await unsubscribed)[0].toString()), {
+    type: "unsubscribed", chatId: CHAT_ID
+  });
+
+  let receivedAfterUnsubscribe = 0;
+  const countUnexpectedEvent = () => { receivedAfterUnsubscribe += 1; };
+  second.on("message", countUnexpectedEvent);
+  f.realtime.publishMessage({
+    chatId: CHAT_ID,
+    message: { id: "message-after-unsubscribe", senderUserId: "user-1" }
+  });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  second.off("message", countUnexpectedEvent);
+  assert.equal(receivedAfterUnsubscribe, 0);
+  assert.equal(second.readyState, WebSocket.OPEN);
+});
+
+
+test("concurrent realtime upgrades cannot exceed the per-user connection limit", async t => {
+  const f = fixture({ delayUserLookup: true });
+  const sockets = [];
+  t.after(async () => {
+    for (const socket of sockets) {
+      if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) socket.terminate();
+    }
+    await new Promise(resolve => f.server.close(resolve));
+  });
+
+  const url = await f.url;
+  const attempts = Array.from({ length: 6 }, () => {
+    const socket = new WebSocket(url, {
+      headers: { Authorization: "Bearer " + token("same-user") }
+    });
+    sockets.push(socket);
+    return new Promise(resolve => {
+      socket.once("open", () => resolve({ accepted: true, socket }));
+      socket.once("unexpected-response", (_request, response) => {
+        response.resume();
+        resolve({ accepted: false, status: response.statusCode, socket });
+      });
+      socket.once("error", () => {
+        if (socket.readyState === WebSocket.CLOSED) resolve({ accepted: false, socket });
+      });
+    });
+  });
+
+  const results = await Promise.all(attempts);
+  assert.equal(results.filter(result => result.accepted).length, 5);
+  assert.equal(results.filter(result => result.status === 429).length, 1);
 });
