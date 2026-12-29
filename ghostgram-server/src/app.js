@@ -44,6 +44,16 @@ export function createApp({ pool, env = process.env, onMessage = () => {}, onAcc
   // This keeps per-IP rate limits meaningful without trusting arbitrary client-supplied chains.
   app.set("trust proxy", 1);
   app.use(helmet());
+  // Account, chat, and entitlement responses must never be stored by browsers,
+  // intermediary caches, or WebView caches. This is especially important while
+  // the development API still carries plaintext message bodies before E2EE lands.
+  app.use("/v1", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+
   app.use(express.json({ limit: "32kb" }));
 
   if (env.CORS_ORIGIN) {
