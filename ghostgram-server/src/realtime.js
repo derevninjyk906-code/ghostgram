@@ -121,9 +121,14 @@ export function attachRealtime(server, { pool, jwtSecret }) {
             ws.close(1007, "Invalid JSON");
             return;
           }
-          if (event?.type !== "subscribe" || typeof event.chatId !== "string" ||
-              !CHAT_ID_PATTERN.test(event.chatId)) {
+          if ((event?.type !== "subscribe" && event?.type !== "unsubscribe") ||
+              typeof event.chatId !== "string" || !CHAT_ID_PATTERN.test(event.chatId)) {
             safeSend(ws, { type: "error", error: "invalid_event" });
+            return;
+          }
+          if (event.type === "unsubscribe") {
+            ws.subscriptions.delete(event.chatId);
+            safeSend(ws, { type: "unsubscribed", chatId: event.chatId });
             return;
           }
           if (ws.subscriptions.size >= MAX_SUBSCRIPTIONS_PER_SOCKET && !ws.subscriptions.has(event.chatId)) {
